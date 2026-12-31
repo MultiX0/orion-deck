@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+icon-theme.cache
+/build/
+/.state/

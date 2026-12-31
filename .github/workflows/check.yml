@@ -1,0 +1,16 @@
+name: check
+
+# Started by hand. Installs Orion in an empty container on an ARM machine, answers the questions, and takes it off again.
+on: workflow_dispatch
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [pi5, pi4, line, units]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run --rm -v "$PWD:/src:ro" debian:13 bash /src/tests/install/run.sh ${{ matrix.what }}

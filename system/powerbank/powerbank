@@ -1,0 +1,591 @@
+#!/usr/bin/python3 -I
+"""powerbank: asks an Anker 533 power bank for a little more voltage, so that a Raspberry Pi 5 never runs low.
+
+The bank gives 5 V, and under load too little of it arrives. It also speaks SCP, the charging protocol of Huawei, over the
+data wires of USB-C. There it can be asked for 5.3 V. orion-powerbank.service starts this as root; it needs powerbank-wire
+beside it, which orion-root builds.
+
+  powerbank            ask, and look after it as long as the machine runs
+  powerbank release    let go: the bank returns to its normal 5 V
+
+It acts only on the type of bank it was tested with, and never asks for more than 5.3 V.
+"""
+import glob
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+TARGET = 5300  # mV at the bank
+BANK = (0xBC, 0x0A)  # what an Anker 533 (A1256) says about itself
+MOST = 5500  # mV, the limit such a bank names
+OHMS = 0.28  # lost inside the bank and in the cable
+LOW = 5.1  # V at the bank: less means it forgot what was asked
+WIRE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "powerbank-wire")
+PLACE = "/var/lib/orion/powerbank"
+TRYING = PLACE + "/trying"  # still there when the machine went off while it was asking
+GOOD = PLACE + "/good"  # the last start stayed up, so this one may ask at once
+LOG = PLACE + "/log"
+CONTROLLER = "/sys/bus/platform/devices/*480000.usb/driver"  # comes a few seconds after the start
+NOW = "/run/orion-powerbank.json"  # for the settings window and the battery sign
+
+LEVEL = PLACE + "/level"
+SHOWN = "/run/orion-powerbank.set"  # the number on the display of the bank, when somebody reads it off for us
+FULL = 30.0  # Wh that leave a full bank, until it was measured here: two testers got 29.4 and 31.0 out of it
+RANGE = 20.0, 36.0  # Wh, anything else is a mistake
+SPEED = 0.5, 0.65, 0.8  # percent a minute while it charges, least, likely and most: measured 92 to 99 in 10 to 11 minutes
+RESTS = 1.4, 0.12  # W a Raspberry Pi 5 takes after it was shut down, the second with POWER_OFF_ON_HALT=1
+EMPTY = 0.08  # when the power goes away below this, the bank was empty
+SYNCED = "/run/systemd/timesync/synchronized"  # the clock is right
+CLOCK = "/sys/class/rtc/rtc0"  # the one on the board
+YEAR = 365 * 86400
+
+# registers of the USB controller: a test signal pulls D+ up strongly or weakly, a reset lets it rest
+UP, DOWN = "m 804 73 20\n", "w 10 1\n"
+WEAK = ("z 0\nw 10 1\nu 1000\nm 800 3 1\nu 300000\nm 804 72 10\nu 1700000\n"
+        "w 10 1\nu 2000\nm 800 3 1\nr 440\n")
+REST = "m 804 72 10\n"
+OFF = "w 10 1\nu 1000\nm 804 2 2\n"
+
+wire, waiting, told = None, [], {}
+
+
+# the wires
+
+def run(program):
+    """Send a program to powerbank-wire and read what it says."""
+    global wire
+    if wire is None or wire.poll() is not None:
+        wire = subprocess.Popen([WIRE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    wire.stdin.write(program + ".\n")
+    wire.stdin.flush()
+    out = []
+    while (line := wire.stdout.readline()) != ".\n":
+        if not line:
+            raise OSError("powerbank-wire ended")
+        out.append(line)
+    return "".join(out)
+
+
+def crc(data):
+    c = 0
+    for x in data:
+        c ^= x
+        for _ in range(8):
+            c = ((c << 1) ^ 0x39 if c & 128 else c << 1) & 255
+    return c
+
+
+def frame(data):
+    out, last = [], 0
+
+    def put(level, us):
+        if out and out[-1][0] == level:
+            out[-1][1] += us
+        else:
+            out.append([level, us])
+
+    def sync(want):
+        nonlocal last
+        level = last
+        for _ in range(2 if last ^ want else 3):
+            level ^= 1
+            put(level, 40)
+        last = level
+
+    for byte in data:
+        sync(byte >> 7)
+        bits = [byte >> i & 1 for i in range(7, -1, -1)]
+        bits.append(1 - (sum(bits) & 1))
+        for bit in bits:
+            put(bit, 160)
+        last = bits[-1]
+    sync(1)
+    put(1, 2560)
+    return out
+
+
+def command(*data):
+    p = "z 0\nu 9000\nz 0\n" + UP + "u 2560\n" + DOWN + "e 440 800 8000 1500\nu 200\n"
+    for level, us in frame([*data, crc(data)]):
+        p += (UP if level else DOWN) + f"u {us}\n"
+    return p + DOWN + "e 440 800 12500 0\n"
+
+
+def read(reg):
+    return command(0x0C, reg)
+
+
+def write(reg, value):
+    return command(0x0B, reg, value)
+
+
+def decode(line):
+    runs = []
+    for part in line[2:].split():
+        mask, us = part.split(":")
+        level, us = int(mask, 16) >> 11 & 1, float(us)
+        if runs and (us < 12 or runs[-1][0] == level):
+            runs[-1][1] += us
+        else:
+            runs.append([level, us])
+    ping = next((i for i, (level, us) in enumerate(runs) if level and us > 2000), None)
+    if ping is None:
+        return None
+    runs, out, k = runs[ping + 2:], [], 0
+    while k < len(runs):
+        while k < len(runs) and runs[k][1] < 80:
+            k += 1
+        if k >= len(runs) or runs[k][1] > 2000:
+            break
+        bits = []
+        while len(bits) < 9 and k < len(runs):
+            bits += [runs[k][0]] * min(int((runs[k][1] + 60) // 160), 9 - len(bits))
+            k += 1
+        if len(bits) < 9 or not sum(bits) & 1:
+            return None
+        out.append(int("".join(map(str, bits[:8])), 2))
+    if len(out) < 2 or crc(out[:-1]) != out[-1] or out[0] != 8:
+        return None
+    return out[1:-1]
+
+
+def line_open(out):
+    """The bank stopped joining both wires: only D+ is high."""
+    return int(out.split("=")[1], 16) & 0xC00 == 0x400
+
+
+def open_strong():
+    """Strong signal, checked every few ms. The USB-C port needs this one."""
+    run("w 10 1\nz 0\nu 1000\nm 804 2 2\nu 150000\nm 804 2 0\nm 800 3 1\nu 60000\n" + UP)
+    start = time.monotonic()
+    time.sleep(1.0)
+    while time.monotonic() - start < 1.7:
+        if line_open(run(DOWN + "z 0\nu 40\nr 440\n")):
+            if line_open(run("z 0\nu 2000\nr 440\n")):
+                run("m 800 3 1\n")
+                return round(time.monotonic() - start, 3)
+        run(UP)
+        time.sleep(0.003)
+    run(DOWN)
+    return 0
+
+
+def open_weak():
+    """Weak signal for a fixed time. Enough for the USB-A port."""
+    return line_open(run(WEAK))
+
+
+def open_port():
+    return open_strong() or open_weak() or open_strong()
+
+
+def talk(*commands):
+    out = run("".join(commands) + REST)
+    replies = [decode(x) for x in out.splitlines() if x.startswith("e ")][1::2]
+    return replies if len(replies) == len(commands) and None not in replies else None
+
+
+def ask():
+    """Ask once. "ok", or what went wrong."""
+    if not open_port():
+        run(OFF)
+        return "no answer"
+    got = talk(read(0x7E), read(0x8D), read(0xB0), read(0xB1), read(0xA1))
+    if got is None:
+        run(OFF)
+        return "no answer"
+    kind, model, high, low, timer = (reply[0] for reply in got)
+    if (kind, model) != BANK or high * 256 + low > MOST:
+        run(OFF)
+        return "another supply"
+    # without its timer the bank keeps the voltage when nothing is said for a while
+    got = talk(DOWN + write(0xA1, timer & ~7), write(0xCA, (TARGET - 3000) // 10), read(0xA1), read(0xC8))
+    if got is None or got[2][0] & 7:
+        run(OFF)
+        return "not accepted"
+    gives = 3000 + 10 * got[3][0]
+    if gives > MOST:
+        run(OFF)
+        return "wrong voltage"
+    log("asked for %.1f V, the bank measures %.2f V" % (TARGET / 1000, gives / 1000))
+    return "ok"
+
+
+def ask_marked():
+    """ask(), with a mark on the disk: when the machine goes off meanwhile, the next start does not try it again."""
+    with open(TRYING, "w", encoding="ascii") as f:
+        os.fsync(f.fileno())
+    try:
+        return ask()
+    finally:
+        os.unlink(TRYING)
+
+
+# the voltage
+
+def power():
+    """(volts at the Raspberry Pi, volts the bank gives before the loss)"""
+    amps, volts = {}, {}
+    said = subprocess.run(["vcgencmd", "pmic_read_adc"], capture_output=True, text=True, check=True).stdout
+    for name, kind, value in re.findall(r"(\w+)_([AV]) \w+\(\d+\)=([\d.]+)", said):
+        (amps if kind == "A" else volts)[name] = float(value)
+    here = volts["EXT5V"]
+    watts = sum(amps[name] * volts.get(name, 0) for name in amps)
+    return here, here + OHMS * watts / 0.88 / here
+
+
+def average(count):
+    found = []
+    for n in range(count):
+        if n:
+            time.sleep(0.1)
+        found.append(power())
+    return tuple(sum(column) / count for column in zip(*found))
+
+
+# notes
+
+def writable():
+    """The disk is read-only for the first seconds of a start."""
+    return os.access(PLACE, os.W_OK)
+
+
+def log(words):
+    with open("/proc/uptime", encoding="ascii") as f:
+        up = f.read().split()[0]
+    waiting.append("%s (%s s) %s" % (time.strftime("%F %T"), up, words))
+    save_log()
+
+
+def save_log():
+    if not waiting or not writable():
+        return
+    old = []
+    if os.path.exists(LOG):
+        with open(LOG, encoding="utf-8", errors="replace") as f:
+            old = f.read().splitlines()[-300:]
+    with open(LOG, "w", encoding="utf-8") as f:
+        f.write("\n".join(old + waiting) + "\n")
+    waiting.clear()
+
+
+def tell(state, volts=None, left=None):
+    """state: asking, steady, silent (no answer), other (another supply), stopped, missing (no controller)"""
+    new = {"state": state, "volts": round(volts, 2) if volts else None, **(left or {})}
+    if new != told:
+        told.clear()
+        told.update(new)
+        with open(NOW + ".new", "w", encoding="ascii") as f:
+            json.dump(new, f)
+        os.chmod(NOW + ".new", 0o644)
+        os.replace(NOW + ".new", NOW)
+
+
+# how full the bank is
+
+def uptime():
+    with open("/proc/uptime", encoding="ascii") as f:
+        return float(f.read().split()[0])
+
+
+def this_start():
+    with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
+        return f.read().strip()
+
+
+def board_clock():
+    """The clock on the board, in seconds, or None. Without a battery of its own it begins anew when the power was away."""
+    try:
+        with open(CLOCK + "/battery_voltage", encoding="ascii") as f:
+            if int(f.read()) > 1000000:
+                return None
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(CLOCK + "/since_epoch", encoding="ascii") as f:
+            return int(f.read())
+    except (OSError, ValueError):
+        return None
+
+
+def rests():
+    """What this machine takes while it is shut down, in W."""
+    try:
+        said = subprocess.run(["vcgencmd", "bootloader_config"], capture_output=True, text=True, timeout=10, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        said = ""
+    return RESTS[bool(re.search(r"^POWER_OFF_ON_HALT=1\s*$", said, re.M))]
+
+
+def listen():
+    """Everybody on this machine may say what the display of the bank shows, without a password."""
+    handle = os.open(SHOWN, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o666)
+    os.fchmod(handle, 0o666)
+    os.close(handle)
+
+
+def heard():
+    """What somebody read off the display since the last look, in percent, or None."""
+    try:
+        handle = os.open(SHOWN, os.O_RDWR | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        said = os.read(handle, 8)
+        if said:
+            os.ftruncate(handle, 0)
+    finally:
+        os.close(handle)
+    return int(said) if re.fullmatch(rb"\d{1,3}\s*", said) and int(said) <= 100 else None
+
+
+class Level:
+    """How much is left. The bank does not say it, so what the machine takes is counted here. The bank could say what it
+    gives, but every question about it lowered the voltage for ten seconds.
+
+    It gives nothing while it charges, so whenever the power was away, its charger was in, or it was empty and then charged.
+    How long that took tells how much came back. The very first time it is taken for a full one. low and high are the least
+    and the most that can be left, in Wh, best is the likely amount between them, and that is what shows.
+    Begin with it early: once the network is there, the clock on the board is set and no longer tells of the last start."""
+
+    def __init__(self, ours=False):
+        clock = board_clock()
+        self.low, self.best, self.high, self.full = 0.0, FULL, FULL, FULL
+        self.used, self.share = None, 1.0  # what it gave since it was known to hold this share of a full one
+        self.away, self.since = None, 0.0  # the note of the last start, and what was used before the clock was right
+        self.rested = None  # minutes the machine was off with the power still there
+        self.ours, self.other, self.silent = ours, False, 0
+        self.counted, self.saved, self.mean = time.monotonic(), float("-inf"), None
+        try:
+            with open(LEVEL, encoding="ascii") as f:
+                note = json.load(f)
+            low, best, high, full, share = (float(note[name]) for name in ("low", "best", "high", "full", "share"))
+            used, start, then = (note[name] for name in ("used", "start", "clock"))
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        self.low, self.best, self.high, self.full, self.share = low, best, high, full, share
+        self.used, self.away = used, None if start == this_start() else note
+        if self.away and None not in (clock, then) and 120 < then <= clock < then + YEAR:  # not one that has just begun
+            self.rested = max(0, clock - then - uptime()) / 60
+
+    def save(self, closed=False):
+        self.saved = time.monotonic()
+        if not writable():
+            return
+        note = {"low": self.low, "best": self.best, "high": self.high, "full": self.full, "used": self.used,
+                "share": self.share, "start": this_start(), "time": time.time(),
+                "synced": os.path.exists(SYNCED), "clock": board_clock(), "closed": closed}
+        if self.away:  # without the right clock nobody knows whether it was charged before this start
+            note.update(high=self.full, used=None)
+        with open(LEVEL + ".new", "w", encoding="ascii") as f:
+            json.dump(note, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(LEVEL + ".new", LEVEL)
+
+    def set_to(self, percent):
+        """The number on the display of the bank. A second one, lower than the first, also tells how much fits into the bank."""
+        share = percent / 100
+        if self.used is not None and self.share - share >= 0.2:
+            self.full = min(RANGE[1], max(RANGE[0], self.used / (self.share - share)))
+        self.low = self.best = self.high = share * self.full
+        self.used, self.share = 0.0, share
+        self.away, self.since = None, 0.0
+        self.save()
+
+    def settle(self):
+        """As soon as it is known: how long was the machine off?"""
+        if not self.away or self.rested is None and not os.path.exists(SYNCED):
+            return
+        note, self.away = self.away, None
+        if self.rested is not None:
+            self.was_resting(self.rested)
+        else:
+            self.was_off(max(0, time.time() - uptime() - note["time"]) / 60 if note["synced"] else None, note["closed"])
+        self.since = 0.0
+        self.save()
+
+    def was_resting(self, minutes):
+        """The power never went away, so the bank was not charged. It fed the machine all the time, also when that was off."""
+        wh = rests() * minutes / 60
+        self.low, self.best, self.high = (max(0, left - wh) for left in (self.low, self.best, self.high))
+        if self.used is not None:
+            self.used += wh
+
+    def was_off(self, minutes, closed):
+        """The power went away, so the bank was charged. closed: only after the machine was shut down, nobody knows when."""
+        low, best, high = (wh + self.since for wh in (self.low, self.best, self.high))
+        used, share = None if self.used is None else self.used - self.since, self.share
+        if not closed and high <= EMPTY * self.full:  # it was empty before
+            if used and share >= 0.2:
+                self.full = min(RANGE[1], max(RANGE[0], (self.full + used / share) / 2))
+            low = best = 0
+        if minutes is None:
+            low, best, high = 0, self.full, self.full
+        else:
+            least, likely, most = (minutes * speed / 100 * self.full for speed in SPEED)
+            if closed:
+                low, least = max(0, low - rests() * minutes / 60), 0
+            low, best, high = (min(self.full, wh + more) for wh, more in ((low, least), (best, likely), (high, most)))
+        if low >= self.full:
+            used, self.share = 0, 1.0
+        elif minutes is None or minutes > 1:
+            used = None
+        self.low, self.best, self.high = (max(0, wh - self.since) for wh in (low, best, high))
+        self.used = None if used is None else used + self.since
+
+    def count(self, wh, sure=True):
+        """sure: it is the bank. Otherwise this may come from another supply, so only the least gets less."""
+        self.low = max(0, self.low - wh)
+        if self.away:
+            self.since += wh
+        if not sure:
+            return
+        self.best, self.high = max(0, self.best - wh), max(0, self.high - wh)
+        if self.used is not None:
+            self.used += wh
+            if self.share >= 0.2:
+                self.full = min(RANGE[1], max(self.full, self.used / self.share))  # it still runs, so there was more in it
+
+    def step(self, here, gives, raised):
+        """raised: the supply gives more than the bank does when nobody asked it."""
+        now = time.monotonic()
+        seconds, self.counted = min(60, now - self.counted), now
+        if self.other:
+            return
+        self.silent = self.silent + 1 if raised and not self.ours else 0
+        if self.silent > 2:
+            self.elsewhere()
+            return
+        watts = gives * max(0, gives - here) / OHMS
+        self.mean = watts if self.mean is None else self.mean + (watts - self.mean) * min(1, seconds / 300)
+        self.count(watts * seconds / 3600, self.ours)
+        if now - self.saved >= 60:
+            self.save()
+
+    def elsewhere(self):
+        """Another supply: the bank may be charged meanwhile."""
+        self.other, self.ours, self.high, self.used = True, False, self.full, None
+
+    def left(self):
+        """For the battery sign. Nothing at all without the bank."""
+        if not self.ours:
+            return {}
+        return {"left": round(100 * self.best / self.full), "word": "about" if self.high - self.low > 0.15 * self.full else "",
+                "hours": round(self.best / self.mean, 1) if self.mean else None}
+
+
+def forget_good():
+    """As soon as the disk can be written: this start has to prove itself again."""
+    while not writable():
+        time.sleep(0.05)
+    if os.path.exists(GOOD):
+        os.unlink(GOOD)
+        folder = os.open(PLACE, os.O_RDONLY)
+        os.fsync(folder)
+        os.close(folder)
+
+
+def controller(seconds):
+    """Its registers may only be touched when the driver has it: without, the machine would hang."""
+    end = time.monotonic() + seconds
+    while not (found := glob.glob(CONTROLLER)) and time.monotonic() < end:
+        time.sleep(0.05)
+    return bool(found)
+
+
+def watch():
+    started, early, level = time.monotonic(), os.path.exists(GOOD), Level()
+    tell("asking")
+    cleaner = threading.Thread(target=forget_good, daemon=True)
+    cleaner.start()
+    if not controller(30):
+        cleaner.join()
+        log("the USB controller is not switched on")
+        tell("missing")
+        return
+    answer = None
+    if early:
+        answer = ask()
+        if answer != "ok":
+            log("at the start: " + answer)
+    cleaner.join()
+    stopped = os.path.exists(TRYING)
+    if stopped:
+        log("the machine went off while it was asking, so nothing is sent until the next start")
+        os.unlink(TRYING)
+
+    level.ours = answer == "ok"
+    listen()
+    try:
+        look_after(level, started, stopped)
+    finally:
+        level.save(closed=True)
+
+
+def look_after(level, started, stopped):
+    failures = low = 0
+    while True:
+        time.sleep(4)
+        save_log()
+        level.settle()
+        shown = heard()
+        if shown is not None:
+            log("the display of the bank shows %d %%, counted were %s" % (shown, level.left().get("left")))
+            level.set_to(shown)
+        if not os.path.exists(GOOD) and time.monotonic() - started > 60:
+            with open(GOOD, "w", encoding="ascii"):
+                pass
+        here, gives = average(3)
+        level.step(here, gives, gives > LOW and not stopped)
+        if stopped:
+            tell("stopped", here)
+            continue
+        if here > 5.4:
+            run(OFF)
+            log("%.2f V is too much, let go" % here)
+            stopped = True
+            continue
+        if gives > LOW:
+            failures = low = 0
+            tell("steady", here, level.left())
+            continue
+        low += 1
+        if low < 2:
+            continue
+        if not failures:
+            tell("asking", here)
+        answer = ask_marked()
+        if answer == "ok":
+            failures = low = 0
+            level.ours, level.other = True, False
+            continue
+        failures += 1
+        if answer == "another supply":
+            level.elsewhere()
+        tell("other" if answer == "another supply" else "silent", here, level.left())
+        if failures <= 5:
+            log("try %d: %s" % (failures, answer))
+        time.sleep(3 if failures < 5 else 120)
+
+
+def main():
+    if sys.argv[1:] not in ([], ["release"]):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    if sys.argv[1:]:
+        if controller(0):
+            run(OFF)
+    else:
+        watch()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

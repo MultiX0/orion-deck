@@ -1,0 +1,12 @@
+#!/bin/sh
+# The settings window:  orion settings [PAGE]
+# It runs on its own, so a terminal is free again at once; what goes wrong is written to a small file.
+here=$(dirname "$(dirname "$(readlink -f "$0")")")
+if [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then echo "orion: there is no desktop here that could show the settings" >&2; exit 4; fi
+log=${XDG_STATE_HOME:-$HOME/.local/state}/orion/shell/settings.log
+mkdir -p "${log%/*}" && : >> "$log" || log=/dev/null
+[ "$(wc -c < "$log")" -lt 100000 ] || mv -f "$log" "$log.old"
+# Compiled Python makes the start shorter. It is kept away from the program files, which stay as git delivered them.
+unset PYTHONDONTWRITEBYTECODE
+export PYTHONPATH="$here" PYTHONPYCACHEPREFIX="${XDG_CACHE_HOME:-$HOME/.cache}/orion/python"
+exec setsid -f python3 -m orion_shell.settings "$@" < /dev/null > /dev/null 2>> "$log"

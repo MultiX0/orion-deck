@@ -1,0 +1,616 @@
+# Orion boot screen (Plymouth, module "script")
+#
+# At the start a white star lights up in the middle, glides to the left, and the
+# letters of "Orion" come out one after the other beside it. A slow soft glow
+# breathes around the star, a thin line shows how far the start is. When the
+# machine goes down the same happens backwards: the letters go, the star comes
+# back to the middle and grows calm. Also: disk password, questions, messages and the
+# "installing updates" screen.
+#
+# Every length is a multiple of the star size. The star size is picked from
+# finished drawings (star-64.png ... star-480.png), so nothing on screen is
+# blurred by scaling, from a 480x320 panel up to a 4K monitor.
+#
+# Only the generic font name "Sans" is used: the initramfs carries exactly one
+# Sans font. Without any font the star, the line, the lock and the dots remain.
+#
+# Two switches can be set in orion.plymouth, section [script-env-vars]:
+#   orion_glow=off    the star without the glow
+#   orion_line=off    no progress line
+
+
+# Constants
+
+RATE = 20;                      # screen updates per second
+FAST = 50;                      # the same while something moves
+PULSE = 5;                      # seconds for one slow breath of the glow
+TAU = 2 * Math.Pi;
+
+ink.r = 0.957;  ink.g = 0.957;  ink.b = 0.961;      # text        f4f4f5
+dim.r = 0.631;  dim.g = 0.631;  dim.b = 0.667;      # small text  a1a1aa
+
+Window.SetBackgroundTopColor (0.0353, 0.0353, 0.0431);       # 09090b
+Window.SetBackgroundBottomColor (0.0353, 0.0353, 0.0431);
+
+SIZES[0] = 64;   SIZES[1] = 96;   SIZES[2] = 128;  SIZES[3] = 160;
+SIZES[4] = 240;  SIZES[5] = 320;  SIZES[6] = 480;
+SIZES_COUNT = 7;
+LARGEST_GLOW = 240;
+
+use_glow = 1;
+if (orion_glow == "off") use_glow = 0;
+use_line = 1;
+if (orion_line == "off") use_line = 0;
+
+
+# State
+
+view.star = 0;                  # star size in use, 0 = nothing loaded yet
+view.cx = 0;  view.cy = 0;      # middle of the screen
+view.w = 0;   view.h = 0;       # the part that every connected screen shows
+
+time.tick = 0;
+time.now = 0;                   # seconds since the first picture
+time.step = 1 / RATE;
+
+scene.on = 1;                   # 1 while the star and the letters move
+scene.slide = 0;                # 0 the star is in the middle, 1 it is beside the word
+scene.line = 0;                 # how much of the line is to be seen
+scene.end = 2.5;                # seconds
+progress.goal = 0;              # what Plymouth reports
+progress.shown = 0;             # what is drawn, follows softly, never goes back
+progress.width = 0;
+glow.level = 0;
+glow.every = 2;                 # the glow is redrawn on every 2nd screen update
+
+art.star = NULL;                # the pictures in use, see load_pictures ()
+line.w = 0;                     # size of the progress line
+line.h = 0;
+
+ask.on = 0;                     # 1 while a password or question is open
+ask.secret = 0;
+ask.prompt = "";
+ask.entry = "";
+ask.bullets = 0;
+ask.caps = 0;
+
+message.count = 0;
+
+mode = Plymouth.GetMode ();
+updating = 0;
+if (mode == "updates" || mode == "system-upgrade" || mode == "firmware-upgrade" || mode == "system-reset") updating = 1;
+leaving = 0;
+if (mode == "shutdown" || mode == "reboot") leaving = 1;
+update.percent = 0;
+if (leaving)
+  {
+    scene.slide = 1;
+    scene.end = 1.9;
+  }
+
+
+# Sprites
+
+white = Image ("white.png");
+
+sprite.glow = Sprite ();
+sprite.star = Sprite ();
+sprite.word = Sprite ();
+LETTERS = 5;
+for (slot = 0; slot < LETTERS; slot++) sprite.letter[slot] = Sprite ();
+sprite.track = Sprite ();
+sprite.fill = Sprite ();
+sprite.prompt = Sprite ();
+sprite.lock = Sprite ();
+sprite.entry = Sprite ();
+sprite.caps = Sprite ();
+sprite.title = Sprite ();
+sprite.message = Sprite ();
+DOTS = 16;                      # most dots that are drawn for a password
+for (slot = 0; slot < DOTS; slot++) sprite.dot[slot] = Sprite ();
+
+
+# Helpers
+
+fun hide (item)
+{
+  item.SetOpacity (0);
+}
+
+fun place (item, image, x, y, z, opacity)
+{
+  if (!image)
+    {
+      item.SetOpacity (0);
+      return;
+    }
+  item.SetImage (image);
+  item.SetPosition (Math.Int (x), Math.Int (y), z);
+  item.SetOpacity (opacity);
+}
+
+# 0 before "begin", 1 after "begin" + "long", soft at both ends
+fun ease (begin, long)
+{
+  part = (time.now - begin) / long;
+  if (part <= 0) return 0;
+  if (part >= 1) return 1;
+  if (part < 0.5) return 4 * part * part * part;
+  part = 1 - part;
+  return 1 - 4 * part * part * part;
+}
+
+fun font_size ()
+{
+  if (view.star <= 64) return 13;
+  return Math.Max (16, Math.Int (view.star * 0.092));
+}
+
+# Widest text: 90 % of the screen, but never longer than is easy to read
+fun text_room ()
+{
+  return Math.Min (view.w * 0.9, font_size () * 40);
+}
+
+fun text_line (text, colour, pixels)
+{
+  return Image.Text (text, colour.r, colour.g, colour.b, 1, "Sans " + pixels + "px", "center");
+}
+
+# A text picture that is never wider than the screen: long lines are broken at
+# blanks, a single word that is still too long is made smaller.
+fun text_block (text, colour, pixels, room)
+{
+  if (!text || text == "") return NULL;
+  picture = text_line (text, colour, pixels);
+  if (!picture) return NULL;
+  width = picture.GetWidth ();
+  if (width < 1) return NULL;
+  if (width <= room) return picture;
+
+  letters = String (text);
+  length = letters.Length ();
+  if (length)
+    {
+      most = Math.Int (length * room / width * 0.92);
+      if (most < 8) most = 8;
+      result = "";
+      start = 0;
+      while (start < length)
+        {
+          stop = start + most;
+          if (stop >= length) stop = length;
+          else
+            {
+              cut = stop;
+              while (cut > start && letters.CharAt (cut) != " ") cut--;
+              if (cut > start) stop = cut;
+            }
+          if (start > 0) result = result + "\n";
+          result = result + letters.SubString (start, stop);
+          start = stop;
+          if (start < length && letters.CharAt (start) == " ") start++;
+        }
+      picture = text_line (result, colour, pixels);
+      width = picture.GetWidth ();
+    }
+  if (width > room) picture = picture.Scale (room, Math.Int (picture.GetHeight () * room / width));
+  return picture;
+}
+
+
+# Layout
+
+# Several screens share one canvas and each is centred on it. The smallest
+# common part is used, so a small panel beside a large monitor shows everything.
+fun measure ()
+{
+  view.w = Window.GetWidth ();
+  view.h = Window.GetHeight ();
+  view.cx = view.w / 2;
+  view.cy = view.h / 2;
+  for (i = 0; i < 16; i++)
+    {
+      one_w = Window.GetWidth (i);
+      one_h = Window.GetHeight (i);
+      if (!one_w || !one_h) break;
+      if (one_w < view.w) view.w = one_w;
+      if (one_h < view.h) view.h = one_h;
+    }
+}
+
+fun load_pictures ()
+{
+  short_side = Math.Min (view.w, view.h);
+  best = SIZES[0];
+  for (i = 0; i < SIZES_COUNT; i++)
+    if (SIZES[i] <= short_side * 0.25) best = SIZES[i];
+  if (best == view.star) return;
+
+  view.star = best;
+  art.star = Image ("star-" + best + ".png");
+  art.word = Image ("word-" + best + ".png");
+  for (i = 0; i < LETTERS; i++) art.letter[i] = Image ("word-" + best + "-" + i + ".png");
+  art.dot = Image ("dot-" + best + ".png");
+  art.lock = Image ("lock-" + best + ".png");
+  if (use_glow)
+    {
+      if (best <= LARGEST_GLOW) art.glow = Image ("glow-" + best + ".png");
+      else
+        {
+          big = Image ("glow-" + LARGEST_GLOW + ".png");
+          side = Math.Int (big.GetWidth () * best / LARGEST_GLOW);
+          art.glow = big.Scale (side, side);
+          glow.every = 3;
+        }
+    }
+
+  # the line: a multiple of two pixels, so that it sits exactly in the middle
+  line.w = Math.Int (best * 0.72) * 2;
+  line.h = Math.Max (2, Math.Int (best / 120));
+  art.track = white.Scale (line.w, line.h);
+  progress.width = 0;
+}
+
+fun line_y ()
+{
+  return Math.Int (view.cy + view.star * 1.3);
+}
+
+# The star and the word, as far as they have come. Together they are centred.
+fun draw_star ()
+{
+  gap = view.star * 0.20;
+  wide = 0;
+  if (art.word) wide = gap + art.word.GetWidth ();
+  middle = view.cx - wide / 2 * scene.slide;
+
+  shine = 1;
+  if (scene.on && !leaving) shine = ease (0, 0.7);
+  place (sprite.star, art.star, middle - view.star / 2, view.cy - view.star / 2, 10, shine);
+  if (art.glow)
+    place (sprite.glow, art.glow, middle - art.glow.GetWidth () / 2, view.cy - art.glow.GetHeight () / 2, 1, glow.level);
+  if (!art.word) return;
+
+  x = view.cx - wide / 2 + view.star / 2 + gap;
+  y = view.cy - art.word.GetHeight () / 2;
+  if (!scene.on)
+    {
+      for (i = 0; i < LETTERS; i++) hide (sprite.letter[i]);
+      place (sprite.word, art.word, x, y, 9, scene.slide);
+      return;
+    }
+  hide (sprite.word);
+  for (i = 0; i < LETTERS; i++)
+    {
+      if (leaving) seen = 1 - ease (0.35 + (LETTERS - 1 - i) * 0.09, 0.4);
+      else seen = ease (1.35 + i * 0.12, 0.6);
+      place (sprite.letter[i], art.letter[i], x - (1 - seen) * view.star * 0.16, y, 9, seen);
+    }
+}
+
+fun move ()
+{
+  if (leaving) scene.slide = 1 - ease (0.8, 0.9);
+  else
+    {
+      scene.slide = ease (0.8, 1.0);
+      scene.line = ease (1.8, 0.7);
+    }
+  if (time.now >= scene.end)
+    {
+      scene.on = 0;
+      time.step = 1 / RATE;
+      if (Plymouth.SetRefreshRate) Plymouth.SetRefreshRate (RATE);
+      else time.step = 1 / FAST;
+    }
+  draw_star ();
+  if (!leaving) draw_line ();
+}
+
+fun draw_line ()
+{
+  if (ask.on || !use_line || (leaving && !updating))
+    {
+      hide (sprite.track);
+      hide (sprite.fill);
+      return;
+    }
+  x = view.cx - line.w / 2;
+  if (updating) scene.line = 1;
+  place (sprite.track, art.track, x, line_y (), 20, 0.10 * scene.line);
+  wide = Math.Int (line.w * progress.shown);
+  if (wide < 1)
+    {
+      hide (sprite.fill);
+      return;
+    }
+  if (wide != progress.width)
+    {
+      progress.width = wide;
+      art.fill = white.Scale (wide, line.h);
+    }
+  place (sprite.fill, art.fill, x, line_y (), 21, 0.85 * scene.line);
+}
+
+fun draw_messages ()
+{
+  if (message.count < 1)
+    {
+      hide (sprite.message);
+      return;
+    }
+  all = "";
+  first = message.count - 2;
+  if (first < 0) first = 0;
+  for (i = first; i < message.count; i++)
+    {
+      if (i > first) all = all + "\n";
+      all = all + message.list[i];
+    }
+  picture = text_block (all, dim, font_size (), text_room ());
+  if (!picture)
+    {
+      hide (sprite.message);
+      return;
+    }
+  # below the line; with an open question above the star, where nothing else is
+  y = line_y () + font_size () * 1.6;
+  if (updating) y = line_y () + font_size () * 3.2;
+  if (ask.on) y = view.cy - view.star * 1.25 - picture.GetHeight ();
+  lowest = view.cy + view.h / 2 - picture.GetHeight () - font_size () / 2;
+  highest = view.cy - view.h / 2 + font_size () / 2;
+  if (y > lowest) y = lowest;
+  if (y < highest) y = highest;
+  place (sprite.message, picture, view.cx - picture.GetWidth () / 2, y, 30, 1);
+}
+
+fun draw_title ()
+{
+  if (!updating || ask.on)
+    {
+      hide (sprite.title);
+      return;
+    }
+  words = "Installing updates";
+  if (mode == "system-upgrade") words = "Upgrading the system";
+  if (mode == "firmware-upgrade") words = "Updating the firmware";
+  if (mode == "system-reset") words = "Resetting the system";
+  if (update.percent > 0) words = words + "  " + Math.Int (update.percent) + "%";
+  picture = text_block (words, ink, font_size (), text_room ());
+  if (picture) place (sprite.title, picture, view.cx - picture.GetWidth () / 2, line_y () + font_size () * 1.1, 30, 1);
+}
+
+fun draw_question ()
+{
+  for (i = 0; i < DOTS; i++) hide (sprite.dot[i]);
+  hide (sprite.lock);
+  hide (sprite.entry);
+  hide (sprite.caps);
+  if (!ask.on)
+    {
+      hide (sprite.prompt);
+      return;
+    }
+
+  small = font_size ();
+  field = Math.Int (small * 7.5) * 2;
+  if (field > view.w * 0.9) field = Math.Int (view.w * 0.45) * 2;
+
+  # the prompt, directly under the star
+  picture = text_block (ask.prompt, ink, small, text_room ());
+  if (picture) place (sprite.prompt, picture, view.cx - picture.GetWidth () / 2, view.cy + view.star * 0.86 + small * 0.7 - picture.GetHeight () / 2, 30, 1);
+  else hide (sprite.prompt);
+
+  # the field: dots or text above a thin line
+  base = Math.Int (view.cy + view.star * 0.86 + small * 4.5);
+  middle = base - small * 1.2;
+  art.field = white.Scale (field, line.h);
+  place (sprite.track, art.field, view.cx - field / 2, base, 20, 0.28);
+
+  if (ask.secret)
+    {
+      if (ask.bullets < 1)
+        {
+          if (art.lock) place (sprite.lock, art.lock, view.cx - art.lock.GetWidth () / 2, middle - art.lock.GetHeight () / 2, 30, 0.45);
+        }
+      else if (art.dot)
+        {
+          pitch = Math.Int (art.dot.GetWidth () * 1.7);
+          n = ask.bullets;
+          if (n > DOTS) n = DOTS;
+          x = view.cx - (n * pitch - (pitch - art.dot.GetWidth ())) / 2;
+          for (i = 0; i < n; i++) place (sprite.dot[i], art.dot, x + i * pitch, middle - art.dot.GetHeight () / 2, 30, 0.95);
+        }
+      if (ask.caps)
+        {
+          picture = text_line ("Caps Lock is on", dim, small);
+          if (picture) place (sprite.caps, picture, view.cx - picture.GetWidth () / 2, base + small * 0.55, 30, 1);
+        }
+    }
+  else
+    {
+      picture = NULL;
+      if (ask.entry && ask.entry != "") picture = text_line (ask.entry, ink, small);
+      if (picture)
+        {
+          # a long answer shows its end, where the typing happens
+          wide = picture.GetWidth ();
+          if (wide > field) picture = picture.Crop (wide - field, 0, field, picture.GetHeight ());
+          place (sprite.entry, picture, view.cx - picture.GetWidth () / 2, middle - picture.GetHeight () / 2, 30, 1);
+        }
+    }
+}
+
+fun draw_all ()
+{
+  measure ();
+  load_pictures ();
+  draw_star ();
+  draw_line ();
+  draw_question ();
+  draw_title ();
+  draw_messages ();
+}
+
+
+# Callbacks
+
+fun on_refresh ()
+{
+  time.tick++;
+  time.now = time.now + time.step;
+  seconds = time.now;
+  if (scene.on) move ();
+
+  # the glow comes up in the first second and then breathes slowly; ten steps
+  # a second (seven on 4K) are enough and leave the processor to the start
+  if (use_glow && art.glow && (scene.on || time.tick % glow.every == 0))
+    {
+      level = 0.42 + 0.58 * (0.5 - 0.5 * Math.Cos (TAU * seconds / PULSE));
+      if (leaving) level = 0.8 - 0.55 * ease (0.9, 1.0);         # it grows calm and stays so
+      else if (seconds < 1) level = level * seconds;
+      glow.level = level;
+      sprite.glow.SetOpacity (level);
+    }
+
+  if (!ask.on && progress.shown < progress.goal)
+    {
+      progress.shown = progress.shown + (progress.goal - progress.shown) * 0.12;
+      if (progress.goal - progress.shown < 0.002) progress.shown = progress.goal;
+      draw_line ();
+    }
+
+  # Caps Lock can change without a key reaching the prompt
+  if (ask.on && ask.secret && Plymouth.GetCapslockState && time.tick % 5 == 0)
+    {
+      caps = 0;
+      if (Plymouth.GetCapslockState () == 1) caps = 1;
+      if (caps != ask.caps)
+        {
+          ask.caps = caps;
+          draw_question ();
+        }
+    }
+}
+
+fun on_progress (duration, part)
+{
+  if (updating) return;
+  if (part > 1) part = 1;
+  if (part > progress.goal) progress.goal = part;
+}
+
+fun on_update (percent)
+{
+  updating = 1;
+  if (percent < 0) percent = 0;
+  if (percent > 100) percent = 100;
+  update.percent = percent;
+  if (percent / 100 > progress.goal) progress.goal = percent / 100;
+  draw_title ();
+  draw_line ();
+  draw_messages ();
+}
+
+fun on_normal ()
+{
+  ask.on = 0;
+  ask.prompt = "";
+  ask.entry = "";
+  ask.bullets = 0;
+  draw_question ();
+  draw_title ();
+  draw_line ();
+  draw_messages ();
+}
+
+fun on_password (prompt, bullets)
+{
+  ask.on = 1;
+  ask.secret = 1;
+  ask.prompt = prompt;
+  if (!ask.prompt || ask.prompt == "") ask.prompt = "Password";
+  ask.bullets = bullets;
+  draw_line ();
+  draw_question ();
+  draw_title ();
+  draw_messages ();
+}
+
+fun on_question (prompt, entry)
+{
+  ask.on = 1;
+  ask.secret = 0;
+  ask.prompt = prompt;
+  ask.entry = entry;
+  draw_line ();
+  draw_question ();
+  draw_title ();
+  draw_messages ();
+}
+
+fun on_message (text)
+{
+  for (i = 0; i < message.count; i++) if (message.list[i] == text) return;
+  message.list[message.count] = text;
+  message.count++;
+  draw_messages ();
+}
+
+fun on_hide_message (text)
+{
+  kept = 0;
+  count = message.count;
+  for (i = 0; i < count; i++)
+    if (message.list[i] != text)
+      {
+        message.list[kept] = message.list[i];
+        kept++;
+      }
+  message.count = kept;
+  draw_messages ();
+}
+
+fun on_hotplug ()
+{
+  draw_all ();
+}
+
+# The last picture stays on the screen until the login screen or the desktop is
+# ready, so it is the star and the word with a calm glow.
+fun on_quit ()
+{
+  if (scene.on)
+    {
+      scene.on = 0;
+      scene.slide = 1 - leaving;
+      draw_star ();
+    }
+  ask.on = 0;
+  message.count = 0;
+  draw_question ();
+  draw_messages ();
+  hide (sprite.title);
+  hide (sprite.track);
+  hide (sprite.fill);
+  if (use_glow && art.glow) sprite.glow.SetOpacity (0.8);
+}
+
+
+# Start
+
+draw_all ();
+
+time.step = 1 / FAST;
+if (Plymouth.SetRefreshRate) Plymouth.SetRefreshRate (FAST);
+Plymouth.SetRefreshFunction (on_refresh);
+Plymouth.SetBootProgressFunction (on_progress);
+Plymouth.SetDisplayNormalFunction (on_normal);
+Plymouth.SetDisplayPasswordFunction (on_password);
+Plymouth.SetDisplayQuestionFunction (on_question);
+Plymouth.SetDisplayMessageFunction (on_message);
+Plymouth.SetQuitFunction (on_quit);
+if (Plymouth.SetHideMessageFunction) Plymouth.SetHideMessageFunction (on_hide_message);
+if (Plymouth.SetSystemUpdateFunction) Plymouth.SetSystemUpdateFunction (on_update);
+if (Plymouth.SetDisplayHotplugFunction) Plymouth.SetDisplayHotplugFunction (on_hotplug);

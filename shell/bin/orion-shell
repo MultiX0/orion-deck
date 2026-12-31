@@ -1,0 +1,26 @@
+#!/bin/sh
+# Starts the Orion shell (dock, launcher, cards) and brings it back after a crash. It ends with the session.
+# Five crashes within a minute: something is really wrong, then it stays away instead of flickering.
+here=$(dirname "$(dirname "$(readlink -f "$0")")")
+log=${XDG_STATE_HOME:-$HOME/.local/state}/orion/shell/shell.log
+mkdir -p "${log%/*}"
+[ "$(wc -c < "$log" 2>/dev/null || echo 0)" -lt 200000 ] || mv -f "$log" "$log.old"
+exec 2>> "$log" < /dev/null
+export PYTHONPATH="$here" PYTHONDONTWRITEBYTECODE=1
+# where Flatpak and Snap put their programs. The session knows these folders only after the next login, sometimes never
+for d in "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exports/share" /var/lib/flatpak/exports/share /var/lib/snapd/desktop; do
+  case ":${XDG_DATA_DIRS:=/usr/local/share:/usr/share}:" in *":$d:"*|*":$d/:"*) ;; *) XDG_DATA_DIRS=$XDG_DATA_DIRS:$d;; esac
+done
+export XDG_DATA_DIRS
+crashes=0 first=$(date +%s)
+while :; do
+  python3 -m orion_shell.main "$@" >&2
+  code=$?
+  case $code in 0|3|4) exit "$code";; esac
+  now=$(date +%s)
+  [ $((now - first)) -lt 60 ] || { crashes=0 first=$now; }
+  [ "$code" = 5 ] || crashes=$((crashes + 1))
+  echo "$(date '+%F %T') the shell ended with $code" >&2
+  [ "$crashes" -lt 5 ] || { echo "$(date '+%F %T') too often, giving up. Start it again with: orion dock restart" >&2; exit 1; }
+  sleep 1
+done

@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# The orion command. See: orion help
+set -uo pipefail
+HERE=$(dirname "$(dirname "$(readlink -f "$0")")")
+unset ORION_HOME; export PYTHONDONTWRITEBYTECODE=1
+ROOT=/usr/local/lib/orion/orion-root
+
+usage() { cat <<'X'
+Open something
+  orion settings [PAGE]        everything that can be chosen, in one window
+  orion wallpapers             the wallpaper chooser
+  orion menu | quick | power   the launcher, quick settings, the power card
+  orion lock                   lock the screen
+  orion battery [83]           the card of the battery; a number: what the display of the power bank shows
+
+Change something
+  orion theme on|off           the Orion look, or the look from before
+  orion dock on|off|restart    more with:  orion set dock.style shelf   orion set dock.position left
+  orion topbar on|off          the thin bar at the top
+  orion keyboard off|tap|button|toggle      the on-screen keyboard; tap: with every text field
+  orion wallpaper set FILE | next | random | folder | use deck|4k
+  orion boot|login|console on|off           for the whole machine, asks for your password
+  orion powerbank on|off       steady power from an Anker 533 (Raspberry Pi 5)
+  orion speed 1500 ... 2400    highest speed of the processor in MHz (Raspberry Pi 5)
+  orion dive [off]             opens Orion Dive, the control of your other computers; installs it the first time
+  orion set NAME VALUE | get NAME | reset [NAME] | names
+
+Look after it
+  orion status                 what is set up
+  orion doctor                 looks for problems, and says what to do
+  orion update | back          the newest version, or the one before
+  orion repair                 sets everything to the Orion version again
+  orion uninstall              puts everything back as it was before
+X
+}
+say()   { printf '%s\n' "$*"; }
+stop()  { printf 'orion: %s\n' "$*" >&2; exit "${CODE:-1}"; }
+use()   { CODE=2 stop "use:  orion $*"; }
+has()   { command -v "$1" >/dev/null; }
+py()    { local m=$1; shift; PYTHONPATH="$HERE/shell" python3 -m "orion_shell.$m" "$@"; }
+runs()  { local p=${XDG_RUNTIME_DIR:-/run/user/$EUID}/orion-shell; [ -p "$p" ] && ! flock -n "$p.lock" true 2>/dev/null; }
+ask()   { "$HERE/shell/bin/orion-do" "$@"; }
+installer() { bash "$HERE/install.sh" "$@"; }
+
+choose() { # NAME VALUE    keeps the choice and makes it real; the dock follows its own choices by itself
+  local -a groups; py config set "$1" "$2" || exit 2
+  read -ra groups <<< "$(py config group "$1")"; if [ "${#groups[@]}" -gt 0 ]; then apply "${groups[@]}"; fi
+}
+apply() { O_WAIT=20 O_YES=1 installer apply "$@" > /dev/null || stop "that did not work. The reason is in ${XDG_STATE_HOME:-$HOME/.local/state}/orion/install.log"; }
+
+part()  { local all; all=$(sed -n 's/^parts=//p' "${XDG_STATE_HOME:-$HOME/.local/state}/orion/choices" 2>/dev/null | tail -n 1); [[ " $all " == *" $1 "* ]]; }
+card()  { # menu | quick | battery | power
+  if ask "$@"; then return 0; fi
+  if part shell; then stop "the dock is not running. Start it with:  orion dock restart"; else stop "this desktop keeps its own dock and menu."; fi
+}
+level() { # the number on the display of the power bank
+  if [[ ! $1 =~ ^(100|[0-9]{1,2})$ ]]; then use "battery 83, with the number on the display of the power bank"; fi
+  if [ ! -w /run/orion-powerbank.set ]; then stop "the power bank is not switched on here. That does:  orion powerbank on"; fi
+  printf '%s' "$1" > /run/orion-powerbank.set; say "From now on Orion counts from $1 %."
+}
+shell_start() {
+  local n=0; local -a own=()
+  if [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then stop "there is no desktop running here. The dock starts with it."; fi
+  # a dock that belongs to the ssh login may not shut the machine down
+  if [ -n "${SSH_CONNECTION:-}" ] && systemd-run --user --scope --quiet true 2>/dev/null; then own=(systemd-run --user --scope --quiet); fi
+  setsid "${own[@]}" "$HERE/shell/bin/orion-shell" > /dev/null 2>&1 < /dev/null &
+  while ! runs; do
+    n=$((n + 1)); if [ "$n" -gt 600 ] || ! kill -0 $! 2>/dev/null; then stop "the dock did not start. The reason is in ${XDG_STATE_HOME:-$HOME/.local/state}/orion/shell/shell.log"; fi; sleep .1
+  done
+}
+session() { # over ssh: borrow the running desktop's own values
+  local p name value
+  if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then return 0; fi
+  p=$(pgrep -u "$EUID" -o -x 'wf-panel-pi|pcmanfm|gnome-shell|plasmashell|xfce4-session|lxsession|lxqt-session') || return 0
+  while IFS='=' read -r -d '' name value; do case $name in DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS|XDG_CURRENT_DESKTOP|DESKTOP_SESSION|XDG_MENU_PREFIX) export "$name=$value";; esac; done < "/proc/$p/environ"
+}
+
+lock() {
+  local high size picture=lock.png; local -a how=()
+  session
+  if has swaylock && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    if pgrep -u "$EUID" -x swaylock >/dev/null; then return 0; fi
+    high=$(wlr-randr 2>/dev/null | sed -n 's/^ *[0-9]*x\([0-9]*\) px.*current.*/\1/p' | sort -n | tail -n 1); high=${high:-1080}
+    if [ "$high" -gt 1200 ]; then picture=lock-4k.png; fi
+    size=$((high / 40)); if [ "$size" -lt 20 ]; then size=20; elif [ "$size" -gt 44 ]; then size=44; fi
+    if [[ $(swaylock --help 2>&1) == *' -p,'* ]]; then how=(-p); fi  # Raspberry Pi's own box for the password
+    exec swaylock -f "${how[@]}" -i "$HERE/system/greeter/$picture" --font-size "$size" --indicator-radius $((size * 9 / 5))
+  fi
+  if has gdbus && gdbus call --session --dest org.freedesktop.ScreenSaver --object-path /org/freedesktop/ScreenSaver --method org.freedesktop.ScreenSaver.Lock >/dev/null 2>&1; then return 0; fi
+  if has light-locker-command && light-locker-command -l 2>/dev/null; then return 0; fi
+  if has xscreensaver-command && xscreensaver-command -lock >/dev/null 2>&1; then return 0; fi
+  loginctl lock-session 2>/dev/null || stop "this desktop has no lock screen that can be called."
+}
+
+root() { # boot|login|console|powerbank on|off, speed MHZ
+  if [ "$1" = speed ]; then
+    if [[ ! ${2:-} =~ ^(1[5-9]|2[0-4])00$ ]]; then use "speed 1500, 1600 and so on up to 2400"; fi
+    if [ ! -x "$ROOT" ]; then stop "the part for the whole machine is not here yet. It comes with:  orion powerbank on"; fi
+  elif [[ ${2:-} != on && ${2:-} != off ]]; then use "$1 on|off"; fi
+  if [ ! -x "$ROOT" ] || { [ "$1$2" = powerbankon ] && ! part powerbank; }; then
+    if [ "$2" = off ]; then say "It is not switched on."; return 0; fi
+    installer install --yes --add "$1"; return
+  fi
+  if [ "$EUID" = 0 ]; then "$ROOT" "$1" "$2"
+  elif [ -t 0 ]; then sudo "$ROOT" "$1" "$2"
+  else SUDO_ASKPASS=$HERE/shell/orion_shell/orion-askpass sudo -A "$ROOT" "$1" "$2"; fi
+}
+
+dive() { # opens it, and the first time it installs it
+  if [ "${1:-}" = off ]; then if ! has orion-dive; then say "Orion Dive is not installed."; else installer install --yes --without dive; fi; return; fi
+  [ $# = 0 ] || use "dive, or dive off"
+  if ! has orion-dive; then installer install --yes --add dive; return; fi
+  session; if [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then stop "Orion Dive needs a desktop. It is in the menu there."; fi
+  setsid orion-dive > /dev/null 2>&1 < /dev/null &
+}
+
+version() {
+  local v; v=$(git -C "$HERE" describe --tags --always 2>/dev/null) || v=
+  printf 'Orion %s' "$(cat "$HERE/VERSION" 2>/dev/null || echo '?')"; if [ -n "$v" ]; then printf '  (%s, %s)' "$v" "$(git -C "$HERE" show -s --format=%cs)"; fi; echo
+}
+status() {
+  local parts; parts=$(sed -n 's/^parts=//p' "${XDG_STATE_HOME:-$HOME/.local/state}/orion/choices" 2>/dev/null | tail -n 1)
+  version
+  if [ -z "$parts" ]; then say "Not set up for $USER yet. Start:  bash $HERE/install.sh"; return 1; fi
+  say "Parts       $parts"
+  say "Look        $(py config get look.theme | sed 's/^orion$/Orion/; s/^system$/the one from before/')"
+  say "Dock        $(if [ "$(py config get dock.enabled)" = true ]; then echo "$(py config get dock.style), $(py config get dock.position)"; else echo off; fi)$(if part shell && ! runs; then echo ', not running'; fi)"
+  if [ -x /usr/bin/squeekboard ]; then say "Keyboard    on the screen: $("$HERE/bin/orion-osk" status 2>/dev/null | sed -n 's/^mode *//p')"; fi
+  if [ -x "$ROOT" ]; then say "Machine     $("$ROOT" status | tr -d '{}"')"; fi
+}
+doctor() {
+  local bad=0 log=${XDG_STATE_HOME:-$HOME/.local/state}/orion/shell/shell.log line
+  point() { bad=1; printf '  %s\n' "$1"; if [ -n "${2:-}" ]; then printf '      %s\n' "$2"; fi; }
+  status || return 1; echo; say "Looking for problems ..."
+  while IFS= read -r line; do point "$line" "orion repair"; done < <(installer check 2>/dev/null | sed -n 's/^  //p')
+  line=$(python3 - 2>&1 <<'P'
+import sys
+try:
+    import gi, cairo
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    import ctypes
+    ctypes.CDLL("libgtk-layer-shell.so.0")
+except Exception as problem:
+    print(problem); sys.exit(1)
+P
+) || point "A program library the dock needs is missing: $line" "bash $HERE/install.sh"
+  session
+  if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && part shell && [ "$(py config get dock.enabled)" = true ] && ! runs; then point "The dock is not running." "orion dock restart"; fi
+  if [ -s "$log" ] && grep -q 'too often, giving up' "$log" && ! runs; then point "The dock stopped several times. Its last words are in $log" "orion dock restart"; fi
+  if [ "$bad" = 0 ]; then say "Everything is in order."; fi; return "$bad"
+}
+
+main() {
+  local word=${1:-help} n; local -a names; if [ $# -gt 0 ]; then shift; fi
+  case $word in
+    help|-h|--help) usage;;
+    settings) session; exec "$HERE/shell/bin/orion-settings" "$@";;
+    wallpapers) session; exec "$HERE/shell/bin/orion-wallpapers" "$@";;
+    menu|quick) card "$word" "$@";;
+    battery) if [ $# = 0 ]; then card battery; else level "$1"; fi;;
+    power) if [ "${1:-}" = --button ]; then set -- button; fi; card power "$@";;
+    lock) lock;;
+    wallpaper) session; py wallpapers "$@";;
+    theme) case ${1:-} in on) choose look.theme orion; say "The Orion look is on.";; off) choose look.theme system; say "The look from before is back.";; *) use "theme on|off";; esac;;
+    dock)
+      session
+      case ${1:-} in
+        on|off) choose dock.enabled "$1"; if [ "$1" = on ] && part shell && ! runs; then shell_start; fi;;
+        restart) if runs; then ask quit; for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do runs || break; sleep .1; done; fi; shell_start;;
+        *) use "dock on|off|restart";;
+      esac;;
+    topbar) case ${1:-} in on) choose topbar.enabled true;; off) choose topbar.enabled false;; *) use "topbar on|off";; esac;;
+    keyboard) session; exec "$HERE/bin/orion-osk" "${@:-status}";;
+    boot|login|console|powerbank|speed) root "$word" "$@";;
+    dive) dive "$@";;
+    get) [ $# = 1 ] || use "get NAME, and all names with: orion names"; py config get "$1" 2>/dev/null || CODE=2 stop "there is no $1. All names:  orion names";;
+    set) [ $# = 2 ] || use "set NAME VALUE"; choose "$1" "$2";;
+    reset)
+      if [ $# = 0 ]; then rm -f -- "${XDG_CONFIG_HOME:-$HOME/.config}/orion/orion.json"; apply all; return; fi
+      py config unset "$@" || exit 2
+      word=$(for n; do py config group "$n"; done | sort -u | tr '\n' ' '); if [ -n "${word// /}" ]; then read -ra names <<< "$word"; apply "${names[@]}"; fi;;
+    names) py config names;;
+    apply) [ $# -gt 0 ] || use "apply theme|windows|topbar|terminal|all"; apply "$@";;
+    status) if [ "${1:-}" = --json ]; then py config dump; else status; fi;;
+    doctor) doctor;;
+    version|--version) version;;
+    update|back|repair|uninstall) exec bash "$HERE/install.sh" "$word" "$@";;
+    *) CODE=2 stop "I do not know \"$word\". All words:  orion help";;
+  esac
+}
+main "$@"

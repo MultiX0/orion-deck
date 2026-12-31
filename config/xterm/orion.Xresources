@@ -1,0 +1,26 @@
+! Orion for xterm: colours, typeface and air.
+XTerm*faceName: Orion Mono
+XTerm*faceSize: 11
+XTerm*internalBorder: 10
+XTerm*foreground: #e4e4e7
+XTerm*background: #09090b
+XTerm*cursorColor: #a8ccd8
+XTerm*highlightColorMode: true
+XTerm*highlightColor: #1a2535
+XTerm*highlightTextColor: #f4f4f5
+XTerm*color0: #09090b
+XTerm*color1: #cf9a9a
+XTerm*color2: #9dbfab
+XTerm*color3: #cdb98a
+XTerm*color4: #7cb8ce
+XTerm*color5: #b6a8c8
+XTerm*color6: #a8ccd8
+XTerm*color7: #d4d4d8
+XTerm*color8: #71717a
+XTerm*color9: #e0b4b4
+XTerm*color10: #b7d3c2
+XTerm*color11: #e0cfa6
+XTerm*color12: #a3cfe0
+XTerm*color13: #cdc2dc
+XTerm*color14: #c6e0e9
+XTerm*color15: #f4f4f5

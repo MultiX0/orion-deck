@@ -1,0 +1,52 @@
+# Orion for Alacritty.  alacritty.toml reads this file first, so whatever you set there wins.
+[window]
+padding = { x = 10, y = 8 }
+opacity = 0.96
+
+[font]
+size = 11
+normal = { family = "Orion Mono" }
+
+[colors.primary]
+foreground = "#e4e4e7"
+background = "#09090b"
+
+[colors.cursor]
+text = "#09090b"
+cursor = "#a8ccd8"
+
+[colors.selection]
+text = "#f4f4f5"
+background = "#1a2535"
+
+[colors.search]
+matches = { foreground = "#09090b", background = "#7cb8ce" }
+focused_match = { foreground = "#09090b", background = "#f4f4f5" }
+
+[colors.hints]
+start = { foreground = "#09090b", background = "#a8ccd8" }
+end = { foreground = "#09090b", background = "#7cb8ce" }
+
+[colors.footer_bar]
+foreground = "#f4f4f5"
+background = "#1a2535"
+
+[colors.normal]
+black = "#09090b"
+red = "#cf9a9a"
+green = "#9dbfab"
+yellow = "#cdb98a"
+blue = "#7cb8ce"
+magenta = "#b6a8c8"
+cyan = "#a8ccd8"
+white = "#d4d4d8"
+
+[colors.bright]
+black = "#71717a"
+red = "#e0b4b4"
+green = "#b7d3c2"
+yellow = "#e0cfa6"
+blue = "#a3cfe0"
+magenta = "#cdc2dc"
+cyan = "#c6e0e9"
+white = "#f4f4f5"

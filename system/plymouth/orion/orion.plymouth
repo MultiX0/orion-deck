@@ -1,0 +1,12 @@
+[Plymouth Theme]
+Name=Orion
+Description=One white star with a slow, soft glow
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/orion
+ScriptFile=/usr/share/plymouth/themes/orion/orion.script
+
+[script-env-vars]
+orion_glow=on
+orion_line=on

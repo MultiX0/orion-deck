@@ -1,0 +1,18 @@
+#!/bin/sh
+# Sends one request to the running shell:  orion-do menu | quick | battery | power [button] | volume up|down|mute | brightness up|down
+# Used by key bindings, so it has to be fast and must not hang: "1<>" never waits for a reader.
+p=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/orion-shell
+if [ -p "$p" ] && ! flock -n "$p.lock" true 2>/dev/null; then
+  echo "$*" 1<>"$p"
+  exit 0
+fi
+case "$1 $2" in
+  "menu "*) exec wfpanelctl '?menu' menu;;
+  "power "*) exec pwrkey;;
+  "volume up") exec wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+;;
+  "volume down") exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-;;
+  "volume mute") exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle;;
+  "brightness up") exec brightnessctl -q set +10%;;
+  "brightness down") exec brightnessctl -q -n set 10%-;;
+esac
+exit 1

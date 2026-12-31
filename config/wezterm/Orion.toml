@@ -1,0 +1,40 @@
+# The colours of Orion for WezTerm.  In wezterm.lua:  config.color_scheme = 'Orion'
+[metadata]
+name = "Orion"
+
+[colors]
+foreground = "#e4e4e7"
+background = "#09090b"
+cursor_bg = "#a8ccd8"
+cursor_border = "#a8ccd8"
+cursor_fg = "#09090b"
+selection_bg = "#1a2535"
+selection_fg = "#f4f4f5"
+split = "#3f3f46"
+scrollbar_thumb = "#3f3f46"
+ansi = ["#09090b", "#cf9a9a", "#9dbfab", "#cdb98a", "#7cb8ce", "#b6a8c8", "#a8ccd8", "#d4d4d8"]
+brights = ["#71717a", "#e0b4b4", "#b7d3c2", "#e0cfa6", "#a3cfe0", "#cdc2dc", "#c6e0e9", "#f4f4f5"]
+
+[colors.tab_bar]
+background = "#09090b"
+inactive_tab_edge = "#111115"
+
+[colors.tab_bar.active_tab]
+bg_color = "#1a2535"
+fg_color = "#f4f4f5"
+
+[colors.tab_bar.inactive_tab]
+bg_color = "#111115"
+fg_color = "#9a9aa3"
+
+[colors.tab_bar.inactive_tab_hover]
+bg_color = "#16161c"
+fg_color = "#f4f4f5"
+
+[colors.tab_bar.new_tab]
+bg_color = "#09090b"
+fg_color = "#9a9aa3"
+
+[colors.tab_bar.new_tab_hover]
+bg_color = "#16161c"
+fg_color = "#f4f4f5"

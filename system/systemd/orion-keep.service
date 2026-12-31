@@ -1,0 +1,18 @@
+# /etc/systemd/system/orion-keep.service
+[Unit]
+Description=Orion: keep the boot and login screen
+ConditionPathExists=/var/lib/orion/stamp
+RequiresMountsFor=/boot/firmware
+After=local-fs.target
+Before=display-manager.service
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+# quick: a new start image is made by orion-image.service in the background
+ExecStart=/usr/local/lib/orion/orion-keep
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

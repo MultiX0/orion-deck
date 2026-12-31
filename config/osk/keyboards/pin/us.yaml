@@ -1,0 +1,32 @@
+# Orion compact PIN pad
+---
+margins: { top: 3, side: 0, bottom: 1 }
+outlines:
+    default:   { width: 110, height: 39 }
+    special:   { width: 110, height: 39 }
+    placeholder: { width: 110, height: 39 }
+
+views:
+    base:
+        - "1 2 3 BackSpace"
+        - "4 5 6 Return"
+        - "7 8 9 osk_hide"
+        - "pad 0 pad pad"
+
+buttons:
+    pad:
+        outline: "placeholder"
+        text: ""
+        label: ""
+    BackSpace:
+        outline: "special"
+        icon: "edit-clear-symbolic"
+        action: "erase"
+    osk_hide:
+        outline: "special"
+        icon: "osk-hide"
+        keysym: "XF86Launch9"
+    Return:
+        outline: "special"
+        icon: "key-enter"
+        keysym: "Return"

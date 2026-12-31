@@ -1,0 +1,102 @@
+# Orion compact keyboard, English. 800 x 160 units: one unit is one pixel on the 800x480 deck screen.
+---
+margins: { top: 3, side: 0, bottom: 1 }
+outlines:
+    default:       { width: 72,  height: 39 }
+    special:       { width: 80,  height: 39 }
+    special-2:     { width: 116, height: 39 }
+    special-3:     { width: 64,  height: 39 }
+    change-view:   { width: 88,  height: 39 }
+    change-view-2: { width: 104, height: 39 }
+    change-view-3: { width: 72,  height: 39 }
+    last:          { width: 64,  height: 39 }
+    spaceline:     { width: 424, height: 39 }
+    placeholder:   { width: 36,  height: 39 }
+
+views:
+    base:
+        - "q w e r t y u i o p BackSpace"
+        - "pad a s d f g h j k l Return"
+        - "show_upper z x c v b n m @ . -last"
+        - "show_numbers preferences space left right osk_hide"
+    upper:
+        - "Q W E R T Y U I O P BackSpace"
+        - "pad A S D F G H J K L Return"
+        - "show_upper Z X C V B N M @ . -last"
+        - "show_numbers preferences space left right osk_hide"
+    numbers:
+        - "1 2 3 4 5 6 7 8 9 0 BackSpace"
+        - "pad @ # $ % & ( ) ' \" Return"
+        - "show_symbols - _ + / : ; ! , . ?"
+        - "show_letters preferences space left right osk_hide"
+    symbols:
+        - "~ ` | \\ = < > * ^ ° BackSpace"
+        - "pad [ ] { } € £ ¥ © ® Return"
+        - "show_numbers_2 · √ π τ ÷ × ¶ , . ?"
+        - "show_letters preferences space left right osk_hide"
+
+buttons:
+    pad:
+        outline: "placeholder"
+        text: ""
+        label: ""
+    show_upper:
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+        outline: "change-view"
+        icon: "key-shift"
+    BackSpace:
+        outline: "special"
+        icon: "edit-clear-symbolic"
+        action: "erase"
+    preferences:
+        action: "show_prefs"
+        outline: "change-view-3"
+        icon: "keyboard-mode-symbolic"
+    show_numbers:
+        action:
+            set_view: "numbers"
+        outline: "change-view-2"
+        label: "123"
+    show_numbers_2:
+        action:
+            set_view: "numbers"
+        outline: "change-view"
+        label: "123"
+    show_letters:
+        action:
+            set_view: "base"
+        outline: "change-view-2"
+        label: "ABC"
+    show_symbols:
+        action:
+            set_view: "symbols"
+        outline: "change-view"
+        label: "=\\<"
+    "?":
+        outline: "last"
+    "-last":
+        outline: "last"
+        text: "-"
+        label: "-"
+    space:
+        outline: "spaceline"
+        text: " "
+    left:
+        outline: "special-3"
+        icon: "osk-left"
+        keysym: "Left"
+    right:
+        outline: "special-3"
+        icon: "osk-right"
+        keysym: "Right"
+    osk_hide:
+        outline: "change-view-3"
+        icon: "osk-hide"
+        keysym: "XF86Launch9"
+    Return:
+        outline: "special-2"
+        icon: "key-enter"
+        keysym: "Return"

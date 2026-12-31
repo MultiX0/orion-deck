@@ -1,0 +1,188 @@
+// The details that make it Orion. Everything here only repaints; sizes stay GTK's own unless a finger needs more room.
+
+$wash: #26333e;
+$wash_line: #55748a;
+$line: rgba(255, 255, 255, .08);
+$quiet: #9a9aa3;
+
+* { outline-style: solid; outline-width: 1px; outline-offset: -2px; outline-color: rgba(168, 204, 216, .45); }
+
+// chosen buttons, also in header bars
+button:checked, headerbar button:checked, .titlebar button:checked, stackswitcher > button:checked {
+  background-image: image($wash);
+  border-color: $wash_line;
+  color: $text_color;
+  &:backdrop { background-image: image(#1d262e); border-color: #33444f; color: $backdrop_text_color; }
+  &:disabled { background-image: image(#181d22); border-color: #27323a; color: $insensitive_fg_color; }
+}
+button.flat:not(:checked):not(:hover):not(:active), .toolbar button.flat:not(:checked):not(:hover):not(:active),
+toolbar button:not(:checked):not(:hover):not(:active) { border-color: transparent; background-image: none; }
+
+button.suggested-action:not(:disabled) {
+  background-image: image($suggested_bg_color); border-color: $suggested_border_color; color: $text_color;
+  &:hover { background-image: image(#344656); border-color: #7ca3b5; }
+}
+button.destructive-action:not(:disabled) {
+  background-image: image(#3a2629); border-color: #6d4a4e; color: #f0d9d9;
+  &:hover { background-image: image(#472d31); border-color: #8d6266; }
+}
+
+// sliders and switches carry the light
+scale {
+  trough { background-color: #26262e; border: none; border-radius: 99px; min-height: 4px; min-width: 4px; }
+  highlight { background-color: $accent; border: none; border-radius: 99px; margin: 0; }
+  fill { background-color: #3b4a57; border: none; border-radius: 99px; margin: 0; }
+  slider, &:hover slider {
+    background-image: image(#e9e9ed); border: none; border-radius: 99px; box-shadow: 0 0 0 4px rgba(15, 15, 18, .9);
+    min-height: 16px; min-width: 16px;
+    &:hover { background-image: image(#ffffff); }
+    &:disabled { background-image: image(#3c3c45); }
+    &:backdrop { background-image: image(#b8b8bf); }
+  }
+  &:disabled { highlight { background-color: #3b4a57; } }
+  &:backdrop highlight { background-color: #7f9ba8; }
+  value, mark { color: $quiet; }
+}
+
+switch {
+  background-image: none; background-color: #202027; border: 1px solid #383842; border-radius: 99px; color: transparent; font-size: 0; text-shadow: none;
+  min-height: 0; padding: 0;
+  slider {
+    background-image: image(#8c8c97); border: none; border-radius: 99px; box-shadow: none; margin: 2px; min-width: 18px; min-height: 18px;
+  }
+  &:checked { background-image: none; background-color: #3a5063; border-color: #7ca3b5; slider { background-image: image(#f4f4f5); } }
+  &:disabled { background-color: #17171c; border-color: #25252c; slider { background-image: image(#3c3c45); } }
+  &:backdrop { slider { background-image: image(#777781); } &:checked { background-color: #2c3c4a; border-color: #587385; slider { background-image: image(#c9c9cf); } } }
+  image { color: transparent; }
+}
+
+progressbar {
+  trough, progress { border: none; border-radius: 99px; min-height: 4px; min-width: 4px; }
+  trough { background-color: #26262e; }
+  progress { background-color: $accent; background-image: none; }
+  text { color: $quiet; }
+}
+levelbar trough { background-color: #1b1b21; border: 1px solid #2a2a32; border-radius: 99px; }
+levelbar block { border: none; border-radius: 99px; &.filled { background-color: $accent; } &.empty { background-color: transparent; } }
+
+// tabs
+notebook > header {
+  background-color: $headerbar_color; border-color: $line; box-shadow: none;
+  tab { color: $quiet; min-height: 26px; &:hover { color: $text_color; } &:checked { color: $text_color; } }
+  &.top > tabs > tab:checked { box-shadow: inset 0 -2px $accent; }
+  &.bottom > tabs > tab:checked { box-shadow: inset 0 2px $accent; }
+  &.left > tabs > tab:checked { box-shadow: inset -2px 0 $accent; }
+  &.right > tabs > tab:checked { box-shadow: inset 2px 0 $accent; }
+  &.top > tabs > tab:hover:not(:checked) { box-shadow: inset 0 -2px #3b4a57; }
+}
+
+// menus
+menubar, .menubar { background-color: $headerbar_color; box-shadow: none; border-bottom: 1px solid rgba(255, 255, 255, .05);
+  > menuitem { padding: 5px 9px; color: #c9c9cf; border-radius: 7px; &:hover { background-color: rgba(168, 204, 216, .12); box-shadow: none; color: $text_color; } } }
+menu, .menu, .context-menu {
+  background-color: $menu_color; border: 1px solid rgba(255, 255, 255, .10); border-radius: 10px; padding: 5px; margin: 4px;
+  menuitem { padding: 6px 10px; border-radius: 7px; min-height: 18px; &:hover { background-color: rgba(168, 204, 216, .14); color: $text_color; } }
+  separator { background-color: rgba(255, 255, 255, .07); margin: 5px 6px; min-height: 1px; }
+}
+.csd.popup decoration { border-radius: 10px; }
+popover.background { border: 1px solid rgba(255, 255, 255, .10); background-color: $popover_bg_color; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
+
+tooltip { background-color: $menu_color; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .12); box-shadow: none; text-shadow: none;
+  * { padding: 3px 5px; background-color: transparent; color: $text_color; text-shadow: none; } decoration { background-color: transparent; box-shadow: none; } }
+
+// lists
+treeview.view header button {
+  background-image: none; background-color: $headerbar_color; border-color: $line; color: $quiet; font-weight: 500; box-shadow: none; text-shadow: none;
+  &:hover { color: $text_color; }
+}
+treeview.view:selected, iconview:selected, .view:selected, flowbox flowboxchild:selected, row:selected { background-color: $selected_bg_color; color: $text_color; }
+iconview:selected, .view:selected { border-radius: 8px; }
+list { border-color: $line; }
+row:not(:selected):hover { background-color: $base_hover_color; }
+
+// bars and frames
+headerbar, .titlebar { background: $headerbar_color; border-color: rgba(255, 255, 255, .06); border-radius: 10px 10px 0 0; .title { font-weight: 500; } .subtitle { color: $quiet; } }
+toolbar, .primary-toolbar, .inline-toolbar, searchbar > revealer > box, .location-bar { background-image: none; background-color: $headerbar_color; border-color: rgba(255, 255, 255, .05); box-shadow: none; }
+statusbar { color: $quiet; background-color: $headerbar_color; font-size: 95%; }
+frame > border, .frame { border-color: $line; }
+separator { background-color: rgba(255, 255, 255, .07); }
+paned > separator { background-image: image(rgba(255, 255, 255, .06)); }
+.sidebar, placessidebar { background-color: $sidebar_bg_color; border-color: rgba(255, 255, 255, .05); }
+placessidebar row { border-radius: 8px; margin: 0 5px; }
+
+scrollbar { background-color: transparent; border-color: transparent;
+  slider { border-radius: 99px; background-color: $scrollbar_slider_color; min-width: 5px; min-height: 5px; border: 4px solid transparent; }
+  slider:hover { background-color: $scrollbar_slider_hover_color; } slider:active { background-color: $accent; } }
+scrollbar.vertical slider { min-height: 36px; }
+scrollbar.horizontal slider { min-width: 36px; }
+
+infobar { &.info, &.question, &.warning, &.error, &.other { > revealer > box { background-color: #1a222b; border-bottom: 1px solid rgba(160, 210, 230, .20); }
+    &, label { color: $text_color; } } &.error > revealer > box { background-color: #2a1c1e; border-color: rgba(207, 154, 154, .30); } &.warning > revealer > box { background-color: #26231a; border-color: rgba(205, 185, 138, .28); } }
+
+calendar { border-color: $line; border-radius: 10px; padding: 4px; &:selected { background-color: $wash; color: $text_color; border-radius: 7px; } &.header { border-bottom-color: $line; } &:indeterminate { color: #55555f; } }
+expander arrow, treeview.view.expander { color: $quiet; &:hover, &:checked { color: $text_color; } }
+spinner { color: $accent; }
+label selection, entry selection, textview text selection, .view text selection { background-color: #2f4a61; color: #ffffff; }
+colorswatch, button.color colorswatch { border-radius: 6px; }
+
+// windows that draw their own frame
+decoration { border-radius: 10px 10px 0 0; box-shadow: 0 0 0 1px rgba(255, 255, 255, .09), 0 8px 26px rgba(0, 0, 0, .45); &:backdrop { box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 6px 18px rgba(0, 0, 0, .35); } }
+messagedialog { .titlebar { background: transparent; } .dialog-action-area button { border-radius: 10px; } }
+button.titlebutton { border-radius: 99px; border-color: transparent; background-image: none; color: $quiet; &:hover { background-image: image(rgba(255, 255, 255, .09)); color: $text_color; } }
+
+// the on-screen keyboard (squeekboard) when something else than Orion starts it: dark as well
+sq_view { background-image: image($bg_color); }
+sq_button { border: 1px solid rgba(255, 255, 255, .06); }
+
+// the bar of Raspberry Pi OS (wf-panel-pi), its menus and its notifications
+#PanelToplevel { color: #e6e6ea; background: rgba(9, 9, 11, .82); border-radius: 0; box-shadow: inset 0 -1px rgba(255, 255, 255, .07);
+  #spacing, #separator { color: #3f3f46; background: transparent; }
+  button { min-width: 0; min-height: 0; margin: 0; padding: 2px 5px; border: 0; border-radius: 6px; color: #e6e6ea; background: none; box-shadow: none; -gtk-icon-shadow: none; -gtk-icon-effect: none;
+    label { color: inherit; }
+    &:hover { background-color: rgba(244, 244, 245, .09); }
+    &:checked, &:active { background-color: rgba(168, 204, 216, .16); }
+    &.drag { background-color: rgba(168, 204, 216, .30); } } }
+#DockToplevel { background: transparent; }
+#panelpopup, #panelpopup scrolledwindow { color: #26262d; background-color: #111115; border: 1px solid #26262d; padding: 0; border-radius: 0; }
+#panelpopup label { color: $text_color; background: transparent; padding: 0; }
+#panelmenuitem label, #panelmenu menuitem label { padding-right: 20px; }
+#sysmenu label, #syssubmenu label { padding-right: 50px; }
+#syssubmenu arrow:dir(ltr) { min-width: 0; padding: 0; margin: 0; -gtk-icon-source: none; }
+window.tooltip.background { color: $text_color; background-color: rgba(22, 22, 28, .98); border: 1px solid #2f2f38; border-radius: 12px; }
+window.tooltip decoration { background: transparent; box-shadow: none; }
+window.tooltip { > box { padding: 10px 12px; } label { padding: 2px 6px; } buttonbox { margin-top: 6px; } button { min-height: 28px; padding: 2px 10px; } }
+
+/* The login screen of Raspberry Pi OS (pi-greeter 1.3).
+
+   These names exist only in that window. */
+#login_window, #login_window.background { background-color: transparent; background-image: none; }
+#login_window decoration { background: none; border: none; box-shadow: none; }
+#login_window > box { background-color: rgba(17, 17, 21, 0.94); border: 1px solid rgba(255, 255, 255, 0.09);
+                      border-radius: 14px; padding: 8px 10px 12px 10px; margin: 14px; color: #f4f4f5;
+                      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45); }
+#login_window frame, #login_window frame > border,
+#content_frame, #content_frame > border, #user_image_border, #user_image_border > border,
+#buttonbox_frame, #buttonbox_frame > border { border: none; box-shadow: none; background: transparent; }
+
+#login_window #prompt_entry { min-height: 38px; min-width: 210px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.10); background-color: #0f0f12; background-image: none;
+    color: #f4f4f5; caret-color: #f4f4f5; box-shadow: none; }
+#login_window #prompt_entry:focus { border-color: rgba(168, 204, 216, 0.75); }
+#login_window #user_combobox button { min-height: 38px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.10); background-color: #16161c; background-image: none;
+    color: #f4f4f5; box-shadow: none; text-shadow: none; }
+#login_window #user_combobox arrow { color: #9a9aa3; }
+
+#login_window #login_button, #login_window #cancel_button { min-height: 40px; min-width: 120px; margin: 0 4px;
+    border-radius: 10px; background-image: none; box-shadow: none; text-shadow: none; }
+#login_window #login_button { background-color: rgba(168, 204, 216, 0.10); border: 1px solid rgba(168, 204, 216, 0.35);
+    color: #f4f4f5; }
+#login_window #login_button:hover, #login_window #login_button:focus { background-color: rgba(168, 204, 216, 0.16);
+    border-color: rgba(168, 204, 216, 0.55); }
+#login_window #login_button:active { background-color: rgba(168, 204, 216, 0.06); }
+#login_window #cancel_button { background-color: #16161c; border: 1px solid rgba(255, 255, 255, 0.10); color: #d4d4d8; }
+#login_window #cancel_button:hover, #login_window #cancel_button:focus { background-color: #1f1f27; color: #ffffff; }
+#login_window button:focus { outline: none; border-color: rgba(168, 204, 216, 0.75); }
+
+#login_window infobar, #login_window infobar > revealer > box { background-color: transparent; background-image: none;
+    border: none; box-shadow: none; color: #cf9a9a; }

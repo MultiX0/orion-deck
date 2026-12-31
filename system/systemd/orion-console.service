@@ -1,0 +1,14 @@
+# /etc/systemd/system/orion-console.service
+[Unit]
+Description=Orion: colours of the text console
+ConditionPathExists=/dev/tty0
+After=console-setup.service systemd-vconsole-setup.service
+Before=getty.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/setvtrgb /usr/share/orion/console.vtrgb
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

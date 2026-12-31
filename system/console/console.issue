@@ -1,0 +1,8 @@
+
+\e{white}      █\e{reset}
+\e{white}     ▄█▄\e{reset}
+\e{white} ▄▄▄█████▄▄▄\e{reset}     \e{white}Orion\e{reset}
+\e{white}    ▀███▀\e{reset}        \e{darkgray}\S{PRETTY_NAME}\e{reset}
+\e{white}      █\e{reset}          \e{darkgray}\n on \l\e{reset}
+\e{white}      ▀\e{reset}
+

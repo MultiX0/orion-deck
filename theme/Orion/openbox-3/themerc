@@ -1,0 +1,111 @@
+# Orion window frames for labwc and openbox: one dark sheet, one hairline, round buttons that light up quietly.
+
+# frame
+border.width: 1
+border.radius: 0
+window.handle.width: 0
+window.client.padding.width: 0
+window.active.border.color: #2f2f38
+window.inactive.border.color: #212128
+window.active.client.color: #0f0f12
+window.inactive.client.color: #0f0f12
+
+# title bar
+window.titlebar.padding.width: 6
+window.titlebar.padding.height: 2
+window.active.title.bg: flat
+window.active.title.bg.color: #0c0c0f
+window.inactive.title.bg: flat
+window.inactive.title.bg.color: #0c0c0f
+window.active.label.bg: parentrelative
+window.inactive.label.bg: parentrelative
+window.active.label.text.color: #e6e6ea
+window.inactive.label.text.color: #71717a
+window.active.label.text.font: shadow=n
+window.inactive.label.text.font: shadow=n
+window.label.text.justify: center
+
+# buttons
+window.button.width: 28
+window.button.height: 26
+window.button.spacing: 0
+window.button.hover.bg.color: #ffffff1a
+window.button.hover.bg.corner-radius: 8
+window.active.button.unpressed.image.color: #b9b9c2
+window.active.button.hover.image.color: #f4f4f5
+window.active.button.pressed.image.color: #a8ccd8
+window.active.button.toggled.unpressed.image.color: #b9b9c2
+window.active.button.toggled.hover.image.color: #f4f4f5
+window.active.button.toggled.pressed.image.color: #a8ccd8
+window.active.button.disabled.image.color: #3f3f46
+window.inactive.button.unpressed.image.color: #55555f
+window.inactive.button.hover.image.color: #b9b9c2
+window.inactive.button.pressed.image.color: #b9b9c2
+window.inactive.button.toggled.unpressed.image.color: #55555f
+window.inactive.button.toggled.hover.image.color: #b9b9c2
+window.inactive.button.toggled.pressed.image.color: #b9b9c2
+window.inactive.button.disabled.image.color: #2c2c33
+*.button.disabled.bg: parentrelative
+*.button.pressed.bg: parentrelative
+*.button.unpressed.bg: parentrelative
+*.button.hover.bg: parentrelative
+*.button.toggled.pressed.bg: parentrelative
+*.button.toggled.unpressed.bg: parentrelative
+*.button.toggled.hover.bg: parentrelative
+
+# soft light-less depth, so that windows part from the picture behind them
+window.active.shadow.size: 36
+window.inactive.shadow.size: 22
+window.active.shadow.color: #00000078
+window.inactive.shadow.color: #00000050
+
+# menus of the desktop and of the title bar
+menu.border.width: 1
+menu.border.color: #32323c
+menu.separator.width: 1
+menu.separator.padding.width: 8
+menu.separator.padding.height: 4
+menu.separator.color: #2a2a32
+menu.title.bg: flat solid
+menu.title.bg.color: #16161c
+menu.title.text.color: #7cb8ce
+menu.items.bg: flat solid
+menu.items.bg.color: #16161c
+menu.items.text.color: #e6e6ea
+menu.items.active.bg: flat
+menu.items.active.bg.color: #26333e
+menu.items.active.text.color: #f4f4f5
+menu.items.disabled.text.color: #55555f
+menu.items.padding.x: 14
+menu.items.padding.y: 7
+menu.width.min: 170
+menu.width.max: 320
+
+# window switcher, workspace and snapping hints
+osd.bg.color: #101014f2
+osd.border.color: #3b4a57
+osd.border.width: 1
+osd.label.text.color: #f4f4f5
+osd.window-switcher.width: 480
+osd.window-switcher.padding: 8
+osd.window-switcher.item.padding.x: 12
+osd.window-switcher.item.padding.y: 8
+osd.window-switcher.item.active.border.width: 1
+osd.window-switcher.preview.border.width: 1
+osd.window-switcher.preview.border.color: #7cb8ce
+osd.workspace-switcher.boxes.width: 20
+osd.workspace-switcher.boxes.height: 20
+snapping.overlay.region.bg.enabled: yes
+snapping.overlay.region.border.enabled: yes
+snapping.overlay.region.bg.color: #a8ccd81f
+snapping.overlay.region.border.width: 1
+snapping.overlay.region.border.color: #a8ccd880
+snapping.overlay.edge.bg.enabled: yes
+snapping.overlay.edge.border.enabled: yes
+snapping.overlay.edge.bg.color: #a8ccd81f
+snapping.overlay.edge.border.width: 1
+snapping.overlay.edge.border.color: #a8ccd880
+
+# magnifier
+magnifier.border.width: 1
+magnifier.border.color: #7cb8ce

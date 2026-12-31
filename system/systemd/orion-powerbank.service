@@ -1,0 +1,18 @@
+# /etc/systemd/system/orion-powerbank.service
+[Unit]
+Description=Orion: steady voltage from the power bank
+# before almost everything else, because a start needs much power
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/orion/powerbank
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_NICE CAP_IPC_LOCK
+RestrictAddressFamilies=none
+
+[Install]
+WantedBy=sysinit.target

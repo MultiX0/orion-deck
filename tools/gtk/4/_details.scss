@@ -1,0 +1,62 @@
+// The details that make it Orion in GTK 4.
+
+$line: rgba(255, 255, 255, .08);
+$quiet: #9a9aa3;
+
+button.suggested-action:not(:disabled) { background-image: image($suggested_bg_color); border-color: $suggested_border_color; color: $text_color;
+  &:hover { background-image: image(#344656); border-color: #7ca3b5; } }
+button.destructive-action:not(:disabled) { background-image: image(#3a2629); border-color: #6d4a4e; color: #f0d9d9;
+  &:hover { background-image: image(#472d31); border-color: #8d6266; } }
+
+scale {
+  > trough { background-color: #26262e; border: none; border-radius: 99px; min-height: 4px; min-width: 4px;
+    > highlight { background-color: $accent; border: none; border-radius: 99px; margin: 0; }
+    > fill { background-color: #3b4a57; border: none; border-radius: 99px; margin: 0; }
+    > slider { background-image: image(#e9e9ed); border: none; border-radius: 99px; box-shadow: 0 0 0 4px rgba(15, 15, 18, .9); min-height: 16px; min-width: 16px; margin: -7px;
+      &:hover { background-image: image(#ffffff); } &:disabled { background-image: image(#3c3c45); } } }
+  &:disabled > trough > highlight { background-color: #3b4a57; }
+  > value, > marks { color: $quiet; }
+}
+
+switch { background-color: #202027; border: 1px solid #383842; border-radius: 99px; color: transparent;
+  > slider { background-image: image(#8c8c97); border: none; border-radius: 99px; box-shadow: none; margin: 2px; min-width: 18px; min-height: 18px; }
+  &:checked { background-color: #3a5063; border-color: #7ca3b5; > slider { background-image: image(#f4f4f5); } }
+  &:disabled { background-color: #17171c; border-color: #25252c; > slider { background-image: image(#3c3c45); } }
+  > image { color: transparent; } }
+
+progressbar { > trough { background-color: #26262e; border: none; border-radius: 99px; min-height: 4px; min-width: 4px;
+    > progress { background-color: $accent; background-image: none; border: none; border-radius: 99px; min-height: 4px; min-width: 4px; } } > text { color: $quiet; } }
+levelbar > trough { background-color: #1b1b21; border: 1px solid #2a2a32; border-radius: 99px; > block { border: none; border-radius: 99px; &.filled { background-color: $accent; } &.empty { background-color: transparent; } } }
+
+notebook > header { background-color: $headerbar_color; border-color: $line;
+  > tabs > tab { color: $quiet; &:hover { color: $text_color; } &:checked { color: $text_color; } }
+  &.top > tabs > tab:checked { box-shadow: inset 0 -2px $accent; } &.bottom > tabs > tab:checked { box-shadow: inset 0 2px $accent; }
+  &.left > tabs > tab:checked { box-shadow: inset -2px 0 $accent; } &.right > tabs > tab:checked { box-shadow: inset 2px 0 $accent; }
+  &.top > tabs > tab:hover:not(:checked) { box-shadow: inset 0 -2px #3b4a57; } }
+
+popover.background > contents, popover.menu > contents { background-color: $popover_bg_color; border: 1px solid rgba(255, 255, 255, .10); border-radius: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
+popover.background > arrow { background-color: $popover_bg_color; border: 1px solid rgba(255, 255, 255, .10); }
+popover.menu modelbutton { border-radius: 7px; min-height: 28px; &:hover, &:selected { background-color: rgba(168, 204, 216, .14); color: $text_color; } }
+menubar { background-color: $headerbar_color; box-shadow: none; border-bottom: 1px solid rgba(255, 255, 255, .05); > item { border-radius: 7px; color: #c9c9cf; &:hover, &:selected { background-color: rgba(168, 204, 216, .12); box-shadow: none; color: $text_color; } } }
+tooltip.background { background-color: $menu_color; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; box-shadow: none; }
+
+columnview.view > header > button, treeview.view > header > button { background-image: none; background-color: $headerbar_color; border-color: $line; color: $quiet; font-weight: 500; box-shadow: none; &:hover { color: $text_color; } }
+listview > row:selected, columnview > listview > row:selected, list > row:selected, gridview > child:selected, flowbox > flowboxchild:selected { background-color: $selected_bg_color; color: $text_color; }
+row.activatable:hover:not(:selected) { background-color: $base_hover_color; }
+
+headerbar { background: $headerbar_color; border-color: rgba(255, 255, 255, .06); box-shadow: none; .title { font-weight: 500; } .subtitle { color: $quiet; } }
+windowcontrols > button { border-radius: 99px; border-color: transparent; background-image: none; box-shadow: none; color: $quiet; &:hover { background-image: image(rgba(255, 255, 255, .09)); color: $text_color; } }
+window.csd { border-radius: 10px; box-shadow: 0 8px 26px rgba(0, 0, 0, .45); outline: 1px solid rgba(255, 255, 255, .09); outline-offset: -1px; &:backdrop { box-shadow: 0 6px 18px rgba(0, 0, 0, .35); outline-color: rgba(255, 255, 255, .06); } &.maximized, &.fullscreen { border-radius: 0; outline: none; } }
+frame { border-color: $line; }
+separator { background-color: rgba(255, 255, 255, .07); }
+paned > separator { background-image: image(rgba(255, 255, 255, .06)); }
+.sidebar, placessidebar { background-color: $sidebar_bg_color; border-color: rgba(255, 255, 255, .05); }
+
+scrollbar { background-color: transparent; border-color: transparent; > range > trough > slider { border-radius: 99px; background-color: $scrollbar_slider_color; &:hover { background-color: $scrollbar_slider_hover_color; } &:active { background-color: $accent; } } }
+infobar > revealer > box { background-color: #1a222b; border-bottom: 1px solid rgba(160, 210, 230, .20); }
+infobar.error > revealer > box { background-color: #2a1c1e; border-color: rgba(207, 154, 154, .30); }
+infobar.warning > revealer > box { background-color: #26231a; border-color: rgba(205, 185, 138, .28); }
+calendar { border-color: $line; border-radius: 10px; > grid > label:selected { background-color: $_wash; color: $text_color; border-radius: 7px; } }
+expander { color: $quiet; }
+spinner { color: $accent; }
+stackswitcher > button:checked, headerbar button:checked:not(:disabled) { background-image: image($_wash); border-color: $_wash_line; color: $text_color; &:backdrop { background-image: image(#1d262e); border-color: #33444f; color: $backdrop_text_color; } }

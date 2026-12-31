@@ -1,0 +1,133 @@
+# Orion compact keyboard, Arabic (the letter order of the normal Arabic computer keyboard)
+---
+margins: { top: 3, side: 0, bottom: 1 }
+outlines:
+    default:       { width: 60,  height: 39 }
+    special:       { width: 80,  height: 39 }
+    special-2:     { width: 110, height: 39 }
+    special-3:     { width: 64,  height: 39 }
+    change-view:   { width: 70,  height: 39 }
+    change-view-2: { width: 104, height: 39 }
+    change-view-3: { width: 72,  height: 39 }
+    last:          { width: 70,  height: 39 }
+    symbol:        { width: 72,  height: 39 }
+    symbol-shift:  { width: 88,  height: 39 }
+    symbol-last:   { width: 64,  height: 39 }
+    symbol-return: { width: 116, height: 39 }
+    spaceline:     { width: 304, height: 39 }
+    placeholder:   { width: 30,  height: 39 }
+    placeholder-2: { width: 36,  height: 39 }
+
+views:
+    base:
+        - "ض ص ث ق ف غ ع ه خ ح ج د BackSpace"
+        - "pad ش س ي ب ل ا ت ن م ك ط Return"
+        - "show_upper ئ ء ؤ ر لا ى ة و ز ظ ذ dot"
+        - "show_numbers preferences comma space question left right osk_hide"
+    extra:
+        - "fatha fathatan damma dammatan kasra kasratan shadda sukun ـ ؛ : ! BackSpace"
+        - "pad أ إ آ لأ لإ لآ « » ( ) - Return"
+        - "show_upper ئ ء ؤ ر لا ى ة و ز ظ ذ dot"
+        - "show_numbers preferences comma space question left right osk_hide"
+    numbers:
+        - "n1 n2 n3 n4 n5 n6 n7 n8 n9 n0 BackSpace"
+        - "pad2 s1 s2 s3 s4 s5 s6 s7 s8 s9 Return2"
+        - "show_letters_2 t1 t2 t3 t4 t5 t6 t7 ncomma ndot nquestion"
+        - "show_letters preferences comma space question left right osk_hide"
+
+buttons:
+    pad: { outline: "placeholder", text: "", label: "" }
+    pad2: { outline: "placeholder-2", text: "", label: "" }
+    show_upper:
+        action:
+            locking:
+                lock_view: "extra"
+                unlock_view: "base"
+        outline: "change-view"
+        icon: "key-shift"
+    BackSpace:
+        outline: "special"
+        icon: "edit-clear-symbolic"
+        action: "erase"
+    preferences:
+        action: "show_prefs"
+        outline: "change-view-3"
+        icon: "keyboard-mode-symbolic"
+    show_numbers:
+        action:
+            set_view: "numbers"
+        outline: "change-view-2"
+        label: "123"
+    show_letters:
+        action:
+            set_view: "base"
+        outline: "change-view-2"
+        label: "أ ب ت"
+    show_letters_2:
+        action:
+            set_view: "extra"
+        outline: "symbol-shift"
+        label: "◌َ ◌ُ"
+    comma: { text: "،", label: "،" }
+    question: { text: "؟", label: "؟" }
+    dot: { outline: "last", text: ".", label: "." }
+    ncomma: { outline: "symbol", text: "،", label: "،" }
+    ndot: { outline: "symbol", text: ".", label: "." }
+    nquestion: { outline: "symbol-last", text: "؟", label: "؟" }
+    fatha: { text: "َ", label: "◌َ" }
+    fathatan: { text: "ً", label: "◌ً" }
+    damma: { text: "ُ", label: "◌ُ" }
+    dammatan: { text: "ٌ", label: "◌ٌ" }
+    kasra: { text: "ِ", label: "◌ِ" }
+    kasratan: { text: "ٍ", label: "◌ٍ" }
+    shadda: { text: "ّ", label: "◌ّ" }
+    sukun: { text: "ْ", label: "◌ْ" }
+    n0: { outline: "symbol", text: "0", label: "0" }
+    n1: { outline: "symbol", text: "1", label: "1" }
+    n2: { outline: "symbol", text: "2", label: "2" }
+    n3: { outline: "symbol", text: "3", label: "3" }
+    n4: { outline: "symbol", text: "4", label: "4" }
+    n5: { outline: "symbol", text: "5", label: "5" }
+    n6: { outline: "symbol", text: "6", label: "6" }
+    n7: { outline: "symbol", text: "7", label: "7" }
+    n8: { outline: "symbol", text: "8", label: "8" }
+    n9: { outline: "symbol", text: "9", label: "9" }
+    s1: { outline: "symbol", text: "@", label: "@" }
+    s2: { outline: "symbol", text: "#", label: "#" }
+    s3: { outline: "symbol", text: "$", label: "$" }
+    s4: { outline: "symbol", text: "%", label: "%" }
+    s5: { outline: "symbol", text: "&", label: "&" }
+    s6: { outline: "symbol", text: "(", label: "(" }
+    s7: { outline: "symbol", text: ")", label: ")" }
+    s8: { outline: "symbol", text: "'", label: "'" }
+    s9: { outline: "symbol", text: "\"", label: "\"" }
+    t1: { outline: "symbol", text: "-", label: "-" }
+    t2: { outline: "symbol", text: "_", label: "_" }
+    t3: { outline: "symbol", text: "+", label: "+" }
+    t4: { outline: "symbol", text: "/", label: "/" }
+    t5: { outline: "symbol", text: ":", label: ":" }
+    t6: { outline: "symbol", text: "؛", label: "؛" }
+    t7: { outline: "symbol", text: "!", label: "!" }
+    space:
+        outline: "spaceline"
+        text: " "
+    left:
+        outline: "special-3"
+        icon: "osk-left"
+        keysym: "Left"
+    right:
+        outline: "special-3"
+        icon: "osk-right"
+        keysym: "Right"
+    osk_hide:
+        outline: "change-view-3"
+        icon: "osk-hide"
+        keysym: "XF86Launch9"
+    Return:
+        outline: "special-2"
+        icon: "key-enter"
+        keysym: "Return"
+    Return2:
+        outline: "symbol-return"
+        icon: "key-enter"
+        keysym: "Return"

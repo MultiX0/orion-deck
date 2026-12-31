@@ -1,0 +1,17 @@
+#!/bin/sh
+# Orion guard, installed as /usr/local/lib/orion/orion-keep (root:root, 0755).
+# Runs at every start and when the login settings change (orion-keep.path).
+# Usual case: nothing is newer than our last work, so it ends after a few
+# milliseconds. It prints nothing and never reports a failure to its caller.
+stamp=/var/lib/orion/stamp
+[ -e "$stamp" ] || exit 0
+set --
+for f in /etc/lightdm/pi-greeter.conf /etc/plymouth/plymouthd.conf \
+         /usr/share/plymouth/themes/pix/pix.plymouth /usr/share/plymouth/themes/orion; do
+    [ -e "$f" ] && set -- "$@" "$f"
+done
+[ $# -eq 0 ] && exit 0
+# -cnewer looks at the change time: it also sees files that were replaced by older ones
+[ -z "$(find "$@" -cnewer "$stamp" 2>/dev/null)" ] && exit 0
+/usr/local/lib/orion/orion-root keep >/dev/null 2>&1
+exit 0

@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""orion-osk: the on-screen keyboard. Off unless it is switched on; the choice survives logout, reboot and updates.
+
+  orion-osk status [--json]   mode, running, open, what the system setting says
+  orion-osk off               never show it (the default)
+  orion-osk tap               show it whenever a text field gets the focus
+  orion-osk button            keep it ready, open it only with `toggle` or `show`
+  orion-osk toggle            the dock button: off <-> tap; in button mode open <-> close
+  orion-osk show | hide       open or close it now
+  orion-osk login             run by the autostart entry
+"""
+import fcntl, json, math, os, signal, subprocess, sys, time
+from gi.repository import Gio, GLib
+
+HOME = os.path.expanduser("~")
+AUTOSTART = os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "autostart/squeekboard.desktop")
+FILES = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "config/osk")
+PROGRAM = "/usr/bin/squeekboard"
+NAME, PATH = "sm.puri.OSK0", "/sm/puri/OSK0"
+SYSTEM_ENTRY = "/etc/xdg/autostart/squeekboard.desktop"
+MODES = ("off", "tap", "button")
+_bus = None
+
+
+# D-Bus and settings
+def bus():
+    global _bus
+    _bus = _bus or Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    return _bus
+
+def call(dest, path, iface, method, args=None):
+    try:
+        r = bus().call_sync(dest, path, iface, method, args, None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None)
+        return r.unpack() if r else ()
+    except GLib.Error:
+        return None
+
+def dbus_call(method, *a):
+    return call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", method, GLib.Variant("(s)", a) if a else None)
+
+def on_bus():
+    r = dbus_call("NameHasOwner", NAME)
+    return bool(r and r[0])
+
+def visible():
+    r = call(NAME, PATH, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (NAME, "Visible")))
+    return bool(r and r[0])
+
+def set_visible(on):
+    return call(NAME, PATH, NAME, "SetVisible", GLib.Variant("(b)", (on,))) is not None
+
+def settings(schema):
+    src = Gio.SettingsSchemaSource.get_default()
+    return Gio.Settings.new(schema) if src and src.lookup(schema, True) else None
+
+def set_popup(on):
+    """True: it comes with every focused text field. False: it only comes when it is called. Takes effect at once."""
+    s = settings("org.gnome.desktop.a11y.applications")
+    if s and s.get_boolean("screen-keyboard-enabled") != on:
+        s.set_boolean("screen-keyboard-enabled", on)
+        Gio.Settings.sync()
+
+def popup():
+    s = settings("org.gnome.desktop.a11y.applications")
+    return bool(s and s.get_boolean("screen-keyboard-enabled"))
+
+
+# The choice is kept in the autostart entry itself, so there is no second place that could disagree
+def mode():
+    try:
+        for line in open(AUTOSTART, encoding="utf-8"):
+            if line.startswith("X-Orion-Keyboard="):
+                m = line.split("=", 1)[1].strip()
+                return m if m in MODES else "off"
+    except OSError:
+        pass
+    return "system" if os.path.exists(SYSTEM_ENTRY) else "off"
+
+def save(m):
+    os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
+    text = ("[Desktop Entry]\nType=Application\nName=On-screen keyboard (Orion)\n"
+            "Comment=Replaces %s for this user. Change it in Orion Settings or with orion-osk.\n"
+            "Exec=%s login\nNoDisplay=true\n%sX-Orion-Keyboard=%s\n"
+            % (SYSTEM_ENTRY, os.path.abspath(sys.argv[0]), "Hidden=true\n" if m == "off" else "", m))
+    tmp = AUTOSTART + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, AUTOSTART)
+
+
+# The process
+def pids():
+    out = []
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat("/proc/" + p).st_uid == os.getuid() and open("/proc/%s/comm" % p).read().strip() == "squeekboard" \
+               and open("/proc/%s/stat" % p).read().rsplit(")", 1)[1].split()[0] != "Z":
+                out.append(int(p))
+        except OSError:
+            pass
+    return out
+
+def ours(pid):
+    try:
+        return b"ORION_OSK=1" in open("/proc/%d/environ" % pid, "rb").read().split(b"\0")
+    except OSError:
+        return False
+
+def stop():
+    for sig, wait in ((signal.SIGTERM, 1.5), (signal.SIGKILL, 1)):
+        for p in pids():
+            try: os.kill(p, sig)
+            except OSError: pass
+        end = time.time() + wait
+        while time.time() < end:
+            if not pids(): return True
+            time.sleep(.03)
+    return not pids()
+
+def natural_height(w, h, mm_w, mm_h):
+    """The height in pixels squeekboard 1.43 picks by itself (src/state.rs), and which of its two scale settings applies."""
+    ideal = math.ceil(37.92 * (w / mm_w if mm_w else 720 / 65))
+    mw, mh = mm_w or 60, mm_h or 120
+    key = "vertical" if mw < mh else "horizontal"
+    if mw < mh:
+        return min(int(w * (7 / 12 if min(mw, mh) < 115 else 5 / 16)), h // 2), key
+    return min(max(h // 3, min(ideal, math.ceil(.3125 * w))), h // 2), key
+
+def screen():
+    """(name, width, height, mm wide, mm high) of the screen the keyboard goes to: the one set in the Control Centre, else the DSI touch screen, else the first."""
+    want = ""
+    try:
+        for line in open("/usr/share/squeekboard/output"):
+            if "SQUEEKBOARD_PREFERRED_OUTPUT=" in line: want = line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    try:
+        outs = [o for o in json.loads(subprocess.run(["wlr-randr", "--json"], capture_output=True, timeout=5).stdout) if o["enabled"]]
+        o = next((o for o in outs if o["name"] == want), None) or next((o for o in outs if o["name"].startswith("DSI")), None) or outs[0]
+        m = next(m for m in o["modes"] if m["current"])
+        size = [m["width"], m["height"]]; mm = [o["physical_size"]["width"], o["physical_size"]["height"]]
+        if "90" in o["transform"] or "270" in o["transform"]: size.reverse(); mm.reverse()
+        return (o["name"], *size, *mm)
+    except (OSError, ValueError, KeyError, IndexError, StopIteration, subprocess.SubprocessError):
+        return (want, 800, 480, 0, 0)
+
+def compact():
+    """True when we have our own low layout for every chosen language; the stock layouts need 180 instead of 160 pixels on the deck."""
+    s = settings("org.gnome.desktop.input-sources")
+    names = [n for kind, n in s.get_value("sources").unpack() if kind == "xkb"] if s else []
+    return all(os.path.exists(FILES + "/keyboards/%s.yaml" % n) for n in names or ["us"])
+
+def usable():
+    if not os.path.exists(PROGRAM): raise SystemExit("squeekboard is not installed (sudo apt install squeekboard)")
+    if not os.environ.get("WAYLAND_DISPLAY"): raise SystemExit("squeekboard needs a Wayland session; under X11 use onboard")
+
+def start():
+    usable()
+    p = pids()
+    if p and all(map(ours, p)) and on_bus(): return True
+    stop()
+    out, w, h, mw, mh = screen()
+    natural, key = natural_height(w, h, mw, mh)
+    target = min(h / 3 if h <= 800 else h / 4, .4 * w)
+    if not compact(): target = max(target, min(.225 * w, .375 * h))
+    s = settings("sm.puri.Squeekboard")
+    if s:
+        s.set_double("scale-in-%s-screen-orientation" % key, max(.5, min(2., round((target + .5) / natural, 4))))
+    env = dict(os.environ, ORION_OSK="1")
+    if os.path.isdir(FILES + "/theme"):
+        env["G_RESOURCE_OVERLAYS"] = ":".join(filter(None, [env.get("G_RESOURCE_OVERLAYS"), "/sm/puri/squeekboard=" + FILES + "/theme"]))
+    if os.path.isdir(FILES + "/keyboards"): env["SQUEEKBOARD_KEYBOARDSDIR"] = FILES + "/keyboards"
+    if out: env["SQUEEKBOARD_PREFERRED_OUTPUT"] = out
+    set_popup(False)
+    subprocess.Popen([PROGRAM], env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    end = time.time() + 10
+    while time.time() < end:
+        if on_bus(): return True
+        time.sleep(.03)
+    return False
+
+
+# What the buttons call
+def set_mode(m, now=True):
+    if m not in MODES: raise SystemExit("unknown mode: " + m)
+    if m != "off": usable()
+    save(m)
+    if m == "off":
+        set_popup(False)
+        return stop()
+    ok = start()
+    if now and ok and m == "tap": set_visible(True)
+    set_popup(m == "tap")
+    return ok
+
+def show():
+    if not on_bus() and not start(): return False
+    set_popup(True)
+    return set_visible(True)
+
+def hide():
+    m = mode()
+    if m == "off": return set_mode("off")
+    if m == "button": set_popup(False)
+    return set_visible(False) if on_bus() else True
+
+def toggle():
+    m = mode()
+    if m == "button": return hide() if on_bus() and popup() else show()
+    return set_mode("off") if m == "tap" and on_bus() else set_mode("tap")
+
+def login():
+    m = mode()
+    if m == "off" or not os.environ.get("WAYLAND_DISPLAY"): return True
+    ok = start()
+    if m == "tap":
+        time.sleep(.4)
+        set_popup(True)
+    return ok
+
+def status():
+    p = pids()
+    try: sysline = open(SYSTEM_ENTRY).read()
+    except OSError: sysline = ""
+    return {"mode": mode(), "installed": os.path.exists(PROGRAM), "running": bool(p), "orion_style": bool(p) and all(map(ours, p)), "visible": visible() if p else False,
+            "pops_up_by_itself": bool(p) and popup(),
+            "system_setting": "off" if not sysline else "with a touch screen" if "sbtest" in sysline else "always"}
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help"): print(__doc__.strip()); return 0
+    if a[0] == "status":
+        s = status()
+        print(json.dumps(s) if "--json" in a else "\n".join("%-18s %s" % (k, {True: "yes", False: "no"}.get(v, v)) for k, v in s.items())); return 0
+    lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "orion-osk.lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    os.set_inheritable(lock.fileno(), False)
+    f = {"toggle": toggle, "show": show, "hide": hide, "login": login}.get(a[0]) or (lambda: set_mode(a[0]))
+    return 0 if f() else 1
+
+if __name__ == "__main__":
+    sys.exit(main())

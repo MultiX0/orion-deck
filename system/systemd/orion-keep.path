@@ -1,0 +1,10 @@
+# /etc/systemd/system/orion-keep.path
+[Unit]
+Description=Orion: watch the login and boot screen settings
+
+[Path]
+PathChanged=/etc/lightdm/pi-greeter.conf
+PathChanged=/etc/plymouth/plymouthd.conf
+
+[Install]
+WantedBy=multi-user.target

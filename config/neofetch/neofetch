@@ -1,0 +1,33 @@
+#!/bin/sh
+# The word neofetch still works: this machine beside the Orion star, shown by fastfetch.
+# Without fastfetch a real neofetch further down the PATH does it, and without that a few lines of our own.
+# With the word greet, for a new terminal window, our lines come at once: they are much faster than the real neofetch.
+stars=${ORION_STARS:-$HOME/.local/share/orion/config/fastfetch}
+size=$(stty size 2>/dev/null < /dev/tty) || size=''; width=${size#* }; [ "${width:-0}" -gt 0 ] 2>/dev/null || width=80
+if [ -r "$stars/star.sh" ]; then . "$stars/star.sh"; orion_star "$stars" "$width"; fi
+if command -v fastfetch > /dev/null; then exec fastfetch; fi
+
+if [ "${1:-}" != greet ]; then
+  IFS=:
+  for folder in $PATH; do
+    for name in neofetch neowofetch; do
+      if [ -x "$folder/$name" ] && [ "$(readlink -f "$folder/$name")" != "$(readlink -f "$0")" ]; then unset IFS; exec "$folder/$name" "$@"; fi
+    done
+  done
+  unset IFS
+fi
+[ -r "${ORION_STAR:-}" ] || { echo "This word needs fastfetch:  sudo apt install fastfetch"; exit 1; }
+
+case $ORION_STAR in *-sign.txt) column=8;; *-console.txt) column=19;; *-small.txt) column=21;; *-fine.txt) column=29;; *) column=27;; esac       # the star, 2 free before and 4 after it
+rows=$(wc -l < "$ORION_STAR") used=2
+line() { [ -z "$2" ] || { printf '\033[%sG\033[90m%-10s\033[0m%s\n' "$column" "$1" "$2"; used=$((used + 1)); }; }
+printf '\n\033[?7l\033[97m'; sed 's/^/  /' "$ORION_STAR"                                    # no line breaks: what does not fit is cut
+printf '\033[%sA\033[%sG%s\033[90m@\033[97m%s\033[0m\n\n' "$rows" "$column" "$(id -un)" "$(uname -n)"
+line system "$(. /etc/os-release && echo "$PRETTY_NAME")"
+line machine "$({ tr -d '\0' < /sys/firmware/devicetree/base/model || cat /sys/class/dmi/id/product_name; } 2>/dev/null)"
+line kernel "$(uname -r)"
+line memory "$(awk '/^MemTotal/ {t = $2} /^MemAvailable/ {printf "%.1f GB of %.1f GB", (t - $2) / 1048576, t / 1048576}' /proc/meminfo)"
+line disk "$(df -kP / | awk 'NR == 2 {printf "%.1f GB of %.1f GB", $3 / 1048576, $2 / 1048576}')"
+line uptime "$(awk '{m = int($1 / 60); if (m >= 60) printf "%d h ", m / 60; printf "%d min", m % 60}' /proc/uptime)"
+while [ "$used" -lt "$rows" ]; do echo; used=$((used + 1)); done
+printf '\033[?7h\n'

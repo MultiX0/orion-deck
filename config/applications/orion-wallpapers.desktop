@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Wallpapers
+GenericName=Wallpaper
+Comment=The pictures of Orion and your own for the desktop
+Exec=orion wallpapers
+Icon=orion-wallpapers
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=background;desktop;picture;image;photo;
+StartupNotify=true
+StartupWMClass=dev.orion.Wallpapers

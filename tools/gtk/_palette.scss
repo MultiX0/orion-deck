@@ -1,0 +1,86 @@
+// The Orion palette for GTK 3 and GTK 4. The names are those of GTK's own theme, so that every widget it knows is covered.
+$variant: 'dark';
+
+$base_color: #111115;                     // lists, text views, entries
+$text_color: #f4f4f5;
+$caret_color: #a8ccd8;
+$bg_color: #0f0f12;                       // windows and dialogs
+$fg_color: #e6e6ea;
+
+$selected_fg_color: #f4f4f5;
+$selected_bg_color: #24374b;              // the brand's selected surface, one step up for small screens
+$selected_borders_color: #46647a;
+$accent: #a8ccd8;
+$borders_color: #26262d;                  // white at 9 % on the window
+$alt_borders_color: #2c2c34;
+$borders_edge: rgba(255, 255, 255, 0);
+$link_color: #a8ccd8;
+$link_visited_color: #7cb8ce;
+$top_hilight: rgba(255, 255, 255, 0);
+$dark_fill: #0c0c0f;
+$headerbar_color: #0c0c0f;
+$menu_color: #16161c;
+$popover_bg_color: #16161c;
+$popover_hover_color: #23272f;
+
+$scrollbar_bg_color: rgba(0, 0, 0, 0);
+$scrollbar_slider_color: #4a4d56;
+$scrollbar_slider_hover_color: #6b6f7a;
+$scrollbar_slider_active_color: #a8ccd8;
+
+$warning_color: #cdb98a;
+$error_color: #cf9a9a;
+$success_color: #9dbfab;
+$destructive_color: #8a4f55;
+
+$osd_fg_color: #f4f4f5;
+$osd_text_color: #f4f4f5;
+$osd_bg_color: rgba(17, 17, 21, .92);
+$osd_insensitive_bg_color: rgba(28, 28, 34, .5);
+$osd_insensitive_fg_color: #8d8d96;
+$osd_borders_color: rgba(255, 255, 255, .10);
+
+$sidebar_bg_color: #0c0c0f;
+$base_hover_color: rgba(255, 255, 255, .045);
+
+$tooltip_borders_color: rgba(255, 255, 255, .12);
+$shadow_color: rgba(0, 0, 0, .35);
+$drop_target_color: #a8ccd8;
+
+$insensitive_fg_color: #64646d;
+$insensitive_bg_color: #121216;
+$insensitive_borders_color: #1f1f25;
+
+// a window without focus only loses a little of its light
+$backdrop_base_color: $base_color;
+$backdrop_text_color: #c9c9cf;
+$backdrop_bg_color: $bg_color;
+$backdrop_fg_color: #a2a2ab;
+$backdrop_insensitive_color: #4e4e57;
+$backdrop_selected_fg_color: #e6e6ea;
+$backdrop_borders_color: #212127;
+$backdrop_dark_fill: #0c0c0f;
+$backdrop_sidebar_bg_color: $sidebar_bg_color;
+$backdrop_scrollbar_bg_color: $scrollbar_bg_color;
+$backdrop_scrollbar_slider_color: #3a3c44;
+$backdrop_menu_color: $menu_color;
+
+$suggested_bg_color: #2b3a47;             // the accent as a wash, opaque so that gradients stay clean
+$suggested_border_color: #55748a;
+$progress_bg_color: #a8ccd8;
+$progress_border_color: #a8ccd8;
+$checkradio_bg_color: #35495c;
+$checkradio_fg_color: #f4f4f5;
+$checkradio_borders_color: #7ca3b5;
+
+// names that only GTK 4 uses
+$contrast: 'normal';
+$headerbar_bg_color: $headerbar_color;
+$menu_selected_color: #23303b;
+$selected_text_bg_color: #2f4a61;
+$backdrop_selected_bg_color: #1f2d3b;
+$switch_bg_color: #3a5063;
+$switch_borders_color: #7ca3b5;
+$focus_border_color: rgba(168, 204, 216, .45);
+$alt_focus_border_color: rgba(168, 204, 216, .55);
+$dim_label_opacity: .62;

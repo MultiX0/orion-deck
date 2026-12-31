@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ttf binary
+*.otf binary
+*.tga binary
+*.woff2 binary
+*.cache binary
+theme/icons/Orion/cursors/* binary
+*.stl binary
+*.pdf binary
+*.step -diff
+hardware/drawings/*.svg -diff

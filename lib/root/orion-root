@@ -1,0 +1,757 @@
+#!/usr/bin/python3 -I
+"""orion-root: the only part of Orion that runs as root.
+
+Installed as /usr/local/lib/orion/orion-root (root:root, 0755). It knows a
+fixed list of actions and takes no paths and no commands from the caller.
+
+  status                   print the state as JSON (works without root)
+  boot on|off              boot screen (Plymouth theme)
+  login on|off             login screen (pi-greeter)
+  login-picture            read a PNG or JPEG from standard input and use it
+  login-picture default    back to the picture of Orion
+  rainbow on|off           coloured square of the firmware (config.txt)
+  console on|off           colours and greeting of the text console
+  powerbank on|off         more voltage from an Anker 533 (Raspberry Pi 5)
+  speed 1500...2400|off    highest speed of the processor in MHz, in steps
+                           of 100 (Raspberry Pi 5)
+  keep                     put back what was overwritten; silent, changes
+                           nothing when all is well (started by orion-keep)
+  image                    renew the start image when an older start screen
+                           is in it
+  renew                    after an update: the start image, and the program
+                           that talks to the power bank
+  remove                   everything off, all system files as before
+
+Files that belong to a package are never edited in place. "dpkg-divert" moves
+the package's file aside (name.distrib) and Orion's file takes its place:
+updates then go to the .distrib file, ask no questions and cannot undo the look.
+"""
+import os
+import re
+import sys
+
+CONF = "/etc/orion/system.conf"
+SAVE = "/var/lib/orion"
+SHARE = "/usr/share/orion"
+THEMES = "/usr/share/plymouth/themes"
+SET_THEME = "/usr/sbin/plymouth-set-default-theme"
+PIX = THEMES + "/pix/pix.plymouth"
+GREETER = "/etc/lightdm/pi-greeter.conf"
+ISSUE = "/etc/issue"
+DIVERT = "/usr/bin/dpkg-divert"
+BOOT_DIRS = ("/boot/firmware", "/boot")
+SPLASH_WORDS = ("quiet", "splash", "plymouth.ignore-serial-consoles")
+GREETER_KEYS = (
+    ("default-user-image", SHARE + "/user.png"),
+    ("desktop_bg", "#090909090b0b"),
+    ("wallpaper", SHARE + "/login.png"),
+    ("wallpaper_mode", "crop"),
+    ("gtk-theme-name", "Orion"),
+)
+MARK = "# orion"
+MODEL = "/proc/device-tree/model"
+LIB = "/usr/local/lib/orion"
+WIRE = LIB + "/powerbank-wire"
+CONTROLLER = "/sys/bus/platform/devices/*480000.usb/driver"
+CPU = "/sys/devices/system/cpu/cpufreq/policy0/"
+SPEEDS = tuple(str(mhz) for mhz in range(1500, 2500, 100))
+BANK_SPEED = "1500"
+
+
+class Problem(Exception):
+    """A message for the user; nothing was changed."""
+
+
+# Files
+
+def read(path, default=None):
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+def write(path, text, mode=0o644):
+    """Replace a file in one step; a power cut leaves the old or the new file."""
+    data = text if isinstance(text, bytes) else text.encode("utf-8", "surrogateescape")
+    try:
+        with open(path, "rb") as f:
+            if f.read() == data:
+                return False
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    new = path + ".orion-new"
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            if mode is not None and not on_vfat(path):
+                os.fchmod(f.fileno(), mode)
+            os.fsync(f.fileno())
+        with open(new, "rb") as f:
+            if f.read() != data:
+                raise Problem("%s could not be written" % path)
+        os.rename(new, path)
+    except BaseException:
+        unlink(new)
+        raise
+    sync_dir(os.path.dirname(path))
+    return True
+
+
+def on_vfat(path):
+    """The boot partition is FAT: it has no owners and refuses most chmod calls."""
+    return any(path.startswith(d + "/") for d in BOOT_DIRS)
+
+
+def sync_dir(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def unlink(path):
+    try:
+        os.unlink(path)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def run(*command, check=True):
+    import subprocess
+    env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
+    try:
+        p = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, errors="replace", env=env, check=False)
+    except FileNotFoundError:
+        if check:
+            raise Problem("%s is not installed" % command[0])
+        return ""
+    if check and p.returncode:
+        raise Problem("%s failed:\n%s" % (" ".join(command), p.stdout.strip()[-800:]))
+    return p.stdout
+
+
+# State
+
+def state():
+    """/etc/orion/system.conf: which parts are on, and what was there before."""
+    text = read(CONF, "")
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line and line[0] != "#")
+
+
+def save_state(**changes):
+    now = state()
+    for key, value in changes.items():
+        if value is None:
+            now.pop(key, None)
+        else:
+            now[key] = value
+    lines = ["# written by orion-root, see: orion-root status"]
+    write(CONF, "\n".join(lines + ["%s=%s" % kv for kv in sorted(now.items())]) + "\n")
+
+
+# Package files
+
+def aside(path):
+    return path + ".distrib"
+
+
+def moved(path):
+    """Is the package's file out of the way? Reads dpkg's own list, no process needed."""
+    if not os.path.exists(DIVERT):
+        return os.path.lexists(aside(path))
+    lines = read("/var/lib/dpkg/diversions", "").splitlines()
+    return any(lines[i:i + 3] == [path, aside(path), ":"] for i in range(0, len(lines), 3))
+
+
+def take_place(path, text):
+    """Move the package's file aside for good and put ours in its place."""
+    if not moved(path):
+        if os.path.exists(DIVERT):
+            run(DIVERT, "--local", "--rename", "--divert", aside(path), "--add", path)
+        elif os.path.lexists(path):
+            os.rename(path, aside(path))
+    return write(path, text)
+
+
+def give_back(path):
+    if moved(path):
+        unlink(path)
+        if os.path.exists(DIVERT):
+            run(DIVERT, "--local", "--rename", "--remove", path)
+        else:
+            os.rename(aside(path), path)
+
+
+# Cmdline.txt and config.txt
+
+def boot_file(name):
+    """The file the firmware reads, or None on a machine without it."""
+    for folder in BOOT_DIRS:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path) and not os.path.islink(path):
+            return path
+    return None
+
+
+def keep_original(path):
+    """One copy of the untouched file beside it and one on the root partition."""
+    data = read(path)
+    for copy in (path + ".before-orion", os.path.join(SAVE, os.path.basename(path) + ".before-orion")):
+        if not os.path.exists(copy):
+            write(copy, data)
+
+
+def edit_cmdline(add=(), drop=()):
+    """Add or remove words in cmdline.txt. A broken line means a Pi that does not
+    start, so every doubt stops the edit before anything is written."""
+    path = boot_file("cmdline.txt")
+    if path is None:
+        return False
+    text = read(path).replace("\r\n", "\n")
+    lines = [x for x in text.split("\n") if x.strip()]
+    if len(lines) != 1 or "\0" in text or "\r" in text:
+        raise Problem("%s does not hold exactly one line, it is left alone" % path)
+    words = lines[0].split()
+    roots = [w for w in words if w.startswith("root=")]
+    if len(roots) != 1 or len(roots[0]) < 8:
+        raise Problem("%s has no clear root= entry, it is left alone" % path)
+    for w in tuple(add) + tuple(drop):
+        if not re.fullmatch(r"[A-Za-z0-9_.,=:-]+", w) or w.startswith(("root=", "init=", "console=")):
+            raise Problem("%r is not a word that Orion changes" % w)
+    new = [w for w in words if w not in drop] + [w for w in add if w not in words]
+    if new == words:
+        return False
+    line = " ".join(new) + "\n"
+    kept = [w for w in words if w not in drop]
+    if (line.count("\n") != 1 or [w for w in new if w in kept] != kept or roots[0] not in new
+            or len(line) > 1000 or not line.isascii()):
+        raise Problem("the new line for %s did not pass the check, nothing was changed" % path)
+    room_on(path)
+    keep_original(path)
+    write(path, line)
+    check_or_restore(path, line)
+    return True
+
+
+def edit_config(settings, only5=()):
+    """Own settings of config.txt live in one marked block at the end, all other
+    lines stay as they are byte for byte. No settings = the block goes away.
+    only5 is read by a Raspberry Pi 5 alone, so the card also starts another one."""
+    path = boot_file("config.txt")
+    if path is None:
+        return False
+    text = read(path)
+    block = re.compile(r"(\r?\n)?%s begin\r?\n.*?%s end(\r?\n|$)" % (MARK, MARK), re.S)
+    if text.count(MARK + " begin") != text.count(MARK + " end") or text.count(MARK + " begin") > 1:
+        raise Problem("the Orion block in %s was edited by hand, it is left alone" % path)
+    rest = block.sub("", text)
+    new = rest
+    if settings or only5:
+        for s in (*settings, *only5):
+            if not re.fullmatch(r"[a-z0-9_]+=[A-Za-z0-9_,.=-]{1,80}", s):
+                raise Problem("%r is not a setting for config.txt" % s)
+        if rest and not rest.endswith("\n"):
+            rest += "\n"
+        lines = ["[all]", *settings] + (["[pi5]", *only5, "[all]"] if only5 else [])
+        new = rest + "\n%s begin\n%s\n%s end\n" % (MARK, "\n".join(lines), MARK)
+    if new == text:
+        return False
+    room_on(path)
+    keep_original(path)
+    write(path, new)
+    check_or_restore(path, new)
+    return True
+
+
+def firmware_settings():
+    """What the block in config.txt holds, by the state: for every board, and for a Raspberry Pi 5 alone."""
+    now = state()
+    return (["disable_splash=1"] if now.get("rainbow") == "off" else []), \
+        (["dtoverlay=dwc2,dr_mode=peripheral"] if now.get("powerbank") == "on" else []) + \
+        (["arm_freq=" + now["speed"]] if "speed" in now else [])
+
+
+def set_firmware(**changes):
+    """Write down a change and carry it into config.txt; when that fails, the state is the old one again."""
+    before = {key: state().get(key) for key in changes}
+    save_state(**changes)
+    try:
+        return edit_config(*firmware_settings())
+    except (Problem, OSError):
+        save_state(**before)
+        raise
+
+
+def room_on(path):
+    v = os.statvfs(os.path.dirname(path))
+    if v.f_bavail * v.f_frsize < 1024 * 1024:
+        raise Problem("the boot partition is full, nothing was changed")
+
+
+def check_or_restore(path, wanted):
+    os.sync()
+    if read(path) != wanted:
+        write(path, read(path + ".before-orion"))
+        os.sync()
+        raise Problem("%s could not be written, the old file is back" % path)
+
+
+# Boot screen
+
+def boot_text(name):
+    text = read(THEMES + "/orion/orion.plymouth")
+    if text is None:
+        raise Problem("the boot screen files are not installed")
+    return re.sub(r"(?m)^Name=.*$", "Name=" + name, text)
+
+
+def current_theme():
+    """The theme that was chosen, "" when the system's own default is in use."""
+    link = THEMES + "/default.plymouth"  # Ubuntu
+    if not os.path.exists(SET_THEME) and os.path.islink(link):
+        return os.path.basename(os.path.realpath(link)).rsplit(".", 1)[0]
+    m = re.findall(r"(?m)^\s*Theme\s*=\s*(\S+)", read("/etc/plymouth/plymouthd.conf", ""))
+    return m[-1] if m else ""
+
+
+def set_theme(name):
+    ours = THEMES + "/orion/orion.plymouth"
+    if os.path.exists(SET_THEME):
+        run(SET_THEME, name or "--reset")
+    elif name == "orion":  # Ubuntu
+        run("update-alternatives", "--install", THEMES + "/default.plymouth", "default.plymouth", ours, "90")
+        run("update-alternatives", "--set", "default.plymouth", ours)
+    else:
+        run("update-alternatives", "--remove", "default.plymouth", ours)
+
+
+def boot_images():
+    """What the firmware loads: name -> size and time."""
+    import glob
+    return {f: (os.path.getsize(f), os.path.getmtime(f)) for f in glob.glob("/boot/firmware/initramfs*")}
+
+
+def room_for_images():
+    """The hook of Raspberry Pi OS copies the new image straight over the old
+    one, so a full partition would leave half a file there. Look first."""
+    import glob
+    for folder in ("/boot", "/boot/firmware"):
+        if os.path.isdir(folder):
+            sizes = [os.path.getsize(f) for f in glob.glob(folder + "/init*") if os.path.isfile(f)]
+            v = os.statvfs(folder)
+            if v.f_bavail * v.f_frsize < 2 * max(sizes + [0]) + 8 * 1024 * 1024:
+                raise Problem("there is too little free space on %s to renew the start files" % folder)
+
+
+def loaded_kernels():
+    """The kernels a Raspberry Pi can start: those whose image was copied to the firmware's partition. By name, because
+    update-initramfs passes over them when somebody has another kernel, too."""
+    import filecmp
+    import glob
+    start = "/boot/initrd.img-"
+    return sorted(m[len(start):] for m in glob.glob(start + "*") if os.path.isdir("/lib/modules/" + m[len(start):])
+                  and any(filecmp.cmp(f, m, shallow=False) for f in boot_images()))
+
+
+def rebuild():
+    """Put the theme into the image that is loaded with the kernel."""
+    import filecmp
+    import glob
+    before = boot_images()
+    if os.path.exists("/usr/sbin/update-initramfs"):
+        for version in loaded_kernels():
+            run("update-initramfs", "-u", "-k", version)
+        if boot_images() == before:
+            run("update-initramfs", "-u")  # not a Pi: the newest kernel
+    else:
+        run(SET_THEME, "--rebuild-initrd")  # Fedora, Arch
+    os.sync()
+    for f, was in boot_images().items():
+        if was != before.get(f) and not any(
+                os.path.getsize(m) == was[0] and filecmp.cmp(f, m, shallow=False)
+                for m in glob.glob("/boot/initrd.img-*")):
+            raise Problem("%s is not complete, please run: sudo update-initramfs -u" % f)
+
+
+def theme_mark():
+    """Changes with every file of the start screen. The state keeps the mark of what the image holds."""
+    import hashlib
+    total = hashlib.sha256()
+    for name in sorted(os.listdir(THEMES + "/orion")):
+        with open(os.path.join(THEMES, "orion", name), "rb") as f:
+            total.update(name.encode() + b"\0" + hashlib.sha256(f.read()).digest())
+    return total.hexdigest()[:16]
+
+
+def place_theme():
+    """Make ours the active theme. True when something had to change."""
+    if os.path.exists(PIX) or os.path.lexists(aside(PIX)):  # Raspberry Pi OS sets "pix"
+        changed, wanted = take_place(PIX, boot_text("pix")), "pix"
+    else:
+        boot_text("orion")
+        changed, wanted = False, "orion"
+    was = current_theme()
+    if was != wanted:
+        if "boot_before" not in state():
+            save_state(boot_before=was)
+        set_theme(wanted)
+        changed = True
+    return changed
+
+
+def boot(on):
+    now = state()
+    if on:
+        if not os.path.exists("/usr/sbin/plymouthd"):
+            raise Problem("this system has no boot screen (Plymouth is not installed)")
+        room_for_images()
+        path = boot_file("cmdline.txt")
+        missing = [w for w in SPLASH_WORDS if path and w not in read(path).split()]
+        if edit_cmdline(add=missing) and "boot_words" not in now:
+            save_state(boot_words=" ".join(missing))
+        changed, mark = place_theme(), theme_mark()
+        if changed or now.get("boot") != "on" or now.get("image") != mark:
+            try:
+                rebuild()
+            except Problem:
+                save_state(boot="on")
+                boot(False)
+                raise
+        save_state(boot="on", image=mark)
+    elif now.get("boot") or "boot_before" in now or moved(PIX):
+        give_back(PIX)
+        if "boot_before" in now:
+            set_theme(now["boot_before"])
+        if now.get("boot_words"):
+            edit_cmdline(drop=now["boot_words"].split())
+        save_state(boot=None, boot_before=None, boot_words=None, image=None)
+        room_for_images()  # full: Orion shows until the next kernel
+        rebuild()
+
+
+# Login screen
+
+def greeter_text(base):
+    """The package's settings with the keys of Orion."""
+    keys, out, seen = dict(GREETER_KEYS), [], set()
+    if not os.path.exists("/usr/share/themes/Orion/gtk-3.0/gtk.css"):
+        keys.pop("gtk-theme-name")
+    for line in base.splitlines():
+        name = line.split("=", 1)[0].strip()
+        if name in keys and "=" in line:
+            if name not in seen:
+                out.append("%s=%s" % (name, keys[name]))
+            seen.add(name)
+        else:
+            out.append(line)
+    if "[greeter]" not in out:
+        out.insert(0, "[greeter]")
+    at = out.index("[greeter]") + 1
+    out[at:at] = ["%s=%s" % (k, v) for k, v in keys.items() if k not in seen]
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def login(on):
+    if on:
+        if not os.path.exists(GREETER) and not moved(GREETER):
+            raise Problem("this system does not use the Raspberry Pi login screen")
+        if not os.path.exists(SHARE + "/login.png"):
+            write(SHARE + "/login.png", open(SHARE + "/login-default.png", "rb").read())
+        base = read(aside(GREETER)) if moved(GREETER) else read(GREETER)
+        take_place(GREETER, greeter_text(base))
+        save_state(login="on")
+    else:
+        give_back(GREETER)
+        save_state(login=None)
+
+
+def login_picture(default):
+    if default:
+        data = open(SHARE + "/login-default.png", "rb").read()
+    else:
+        # The caller opens the file, so root never follows a path of the user.
+        data = sys.stdin.buffer.read(24 * 1024 * 1024 + 1)
+        size = picture_size(data)
+        if len(data) > 24 * 1024 * 1024 or size is None:
+            raise Problem("this is not a PNG or JPEG picture that can be used")
+        if size[0] > 2560 or size[1] > 1600:
+            raise Problem("the login picture may have at most 2560x1600 pixels")
+    write(SHARE + "/login.png", data)
+
+
+def picture_size(data):
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data[:3] == b"\xff\xd8\xff":
+        i = 2
+        while i + 9 < len(data) and data[i] == 0xFF:
+            if data[i + 1] in (0xC0, 0xC1, 0xC2):
+                return (int.from_bytes(data[i + 7:i + 9], "big"),
+                        int.from_bytes(data[i + 5:i + 7], "big"))
+            i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    return None
+
+
+# Firmware and console
+
+def rainbow(on):
+    """on = the normal coloured square, off = black."""
+    set_firmware(rainbow=None if on else "off")
+
+
+def console(on):
+    if on:
+        if not os.path.exists(SHARE + "/console.issue"):
+            raise Problem("the console files are not installed")
+        take_place(ISSUE, read(SHARE + "/console.issue"))
+        run("systemctl", "enable", "--now", "orion-console.service", check=False)
+        save_state(console="on")
+    else:
+        give_back(ISSUE)
+        if state().get("console"):
+            run("systemctl", "disable", "--now", "orion-console.service", check=False)
+            run("setvtrgb", "vga", check=False)
+        save_state(console=None)
+
+
+# Power bank and speed
+
+def pi5():
+    return (read(MODEL) or "").startswith("Raspberry Pi 5 ") and boot_file("config.txt") is not None
+
+
+def controller():
+    """The USB controller of the USB-C socket is switched on: only after a restart with our line in config.txt."""
+    import glob
+    return bool(glob.glob(CONTROLLER))
+
+
+def this_start():
+    return read("/proc/sys/kernel/random/boot_id", "").strip()
+
+
+def build_wire():
+    """The pulses for the bank are too short for Python, so this one program is compiled, here and for this machine."""
+    import hashlib
+    source = WIRE + ".c"
+    mark = hashlib.sha256(read(source, "").encode()).hexdigest()[:16]
+    if os.path.exists(WIRE) and state().get("wire") == mark:
+        return False
+    if not os.path.exists("/usr/bin/gcc"):
+        raise Problem("the compiler is missing, please run: sudo apt install gcc libc6-dev")
+    run("gcc", "-O2", "-o", WIRE + ".new", source)
+    os.chmod(WIRE + ".new", 0o755)
+    os.rename(WIRE + ".new", WIRE)
+    save_state(wire=mark)
+    return True
+
+
+def bank_current(value):
+    """PSU_MAX_CURRENT of the bootloader. With it the Raspberry Pi does not ask for power in its own way, which would be in
+    ours. Returns the value from before, "" when there was none."""
+    import tempfile
+    run("rpi-eeprom-update", "-r", check=False)  # an older change that still waits for the restart
+    text = run("rpi-eeprom-config")
+    if "BOOT_ORDER" not in text and "[all]" not in text:
+        raise Problem("the settings of the bootloader could not be read")
+    was = (re.findall(r"(?m)^PSU_MAX_CURRENT=(.*)$", text) or [""])[-1].strip()
+    if was != value:
+        kept = [line for line in text.rstrip("\n").split("\n") if not line.startswith("PSU_MAX_CURRENT=")]
+        with tempfile.NamedTemporaryFile("w", suffix=".conf") as f:
+            f.write("\n".join(kept + ["PSU_MAX_CURRENT=" + value] * bool(value)) + "\n")
+            f.flush()
+            run("rpi-eeprom-config", "--apply", f.name)
+    return was
+
+
+def powerbank(on):
+    service = "orion-powerbank.service"
+    if on:
+        if not pi5():
+            raise Problem("this works on a Raspberry Pi 5 only")
+        build_wire()
+        os.makedirs(SAVE + "/powerbank", mode=0o755, exist_ok=True)
+        before = bank_current("3000")
+        if state().get("powerbank") != "on":
+            try:
+                set_firmware(powerbank="on")
+            except (Problem, OSError):
+                bank_current(before)
+                raise
+            # 3000 was ours: the bootloader keeps it when the card is written anew
+            save_state(bank_current="" if before == "3000" else before, restart=this_start())
+        elif before != "3000":  # the bootloader was set up anew in between
+            save_state(restart=this_start())
+        run("systemctl", "enable", service)
+        if controller():
+            run("systemctl", "restart", service)
+    elif state().get("powerbank"):
+        run("systemctl", "disable", "--now", service, check=False)
+        if controller() and os.path.exists(WIRE):
+            run("/usr/bin/python3", "-I", "-B", LIB + "/powerbank", "release", check=False)
+        set_firmware(powerbank=None)
+        bank_current(state().get("bank_current", ""))
+        save_state(bank_current=None, wire=None, restart=this_start())
+        for path in (WIRE, *(SAVE + "/powerbank/" + name for name in ("log", "good", "trying"))):
+            unlink(path)
+        try:
+            os.rmdir(SAVE + "/powerbank")
+        except OSError:
+            pass
+
+
+def speed(mhz):
+    """At once where that is possible: the kernel never goes above what the firmware allowed at the start."""
+    if mhz and not pi5():
+        raise Problem("this works on a Raspberry Pi 5 only")
+    if mhz == state().get("speed"):
+        return
+    set_firmware(speed=mhz)
+    most = int(read(CPU + "cpuinfo_max_freq", "0") or 0)
+    wanted = int(mhz or SPEEDS[-1]) * 1000
+    try:
+        with open(CPU + "scaling_max_freq", "w", encoding="ascii") as f:
+            f.write(str(min(wanted, most)))
+    except OSError:
+        most = 0
+    if wanted > most:
+        save_state(restart=this_start())
+
+
+# Guard
+
+def stamp():
+    """orion-keep compares the watched files with the time of this file."""
+    if state():
+        os.makedirs(SAVE, mode=0o755, exist_ok=True)
+        with open(SAVE + "/stamp", "w") as f:
+            f.write("last work of orion-root\n")
+    else:
+        unlink(SAVE + "/stamp")
+
+
+def keep():
+    """Reads small files and starts no program when nothing changed. It never
+    touches cmdline.txt and config.txt: whoever edits those by hand is right."""
+    now = state()
+    if now.get("login") == "on" and os.path.exists(GREETER):
+        write(GREETER, greeter_text(read(GREETER)))
+    if now.get("boot") != "on":
+        return None
+    if place_theme():
+        save_state(image=None)
+    if state().get("image") != theme_mark():  # also after a rebuild that was cut off
+        if os.path.isdir("/run/systemd/system"):
+            run("systemd-run", "--no-block", "--collect", "--quiet", "--unit=orion-image", "--nice=10",
+                os.path.realpath(__file__), "image", check=False)
+            return False  # the stamp comes from there, when it is done
+        image()
+    return None
+
+
+def image():
+    now, mark = state(), theme_mark()
+    if now.get("boot") == "on" and now.get("image") != mark:
+        room_for_images()
+        rebuild()
+        save_state(image=mark)
+
+
+def renew():
+    try:
+        if state().get("powerbank") == "on":
+            powerbank(True)
+    finally:
+        image()
+
+
+def status():
+    import json
+    now = state()
+    config = read(boot_file("config.txt") or "", "")
+    words = read(boot_file("cmdline.txt") or "", "splash").split()
+    shown = {"on": "on" if "splash" in words else "hidden"}.get(now.get("boot"), "off")
+    return json.dumps({
+        "boot": shown if os.path.exists("/usr/sbin/plymouthd") else "not here",
+        "login": now.get("login", "off") if os.path.exists(GREETER) else "not here",
+        "rainbow": ("off" if re.search(r"(?m)^\s*disable_splash=1", config) else "on") if config else "not here",
+        "console": now.get("console", "off"),
+        "powerbank": now.get("powerbank", "off") if pi5() else "not here",
+        "speed": now.get("speed", "off") if pi5() else "not here",
+        "restart": "needed" if now.get("restart") and now["restart"] == this_start() else "no",
+    })
+
+
+def remove():
+    for part, off in (("boot", lambda: boot(False)), ("login", lambda: login(False)),
+                      ("rainbow", lambda: rainbow(True)), ("console", lambda: console(False)),
+                      ("powerbank", lambda: powerbank(False)), ("speed", lambda: speed(None))):
+        try:
+            off()
+        except (Problem, OSError) as e:
+            print("%s: %s" % (part, e), file=sys.stderr)
+    for name in ("cmdline.txt", "config.txt"):
+        path = boot_file(name)
+        if path and read(path, "").strip():
+            unlink(path + ".before-orion")
+        unlink(os.path.join(SAVE, name + ".before-orion"))
+    unlink(SHARE + "/login.png")
+    unlink(SAVE + "/stamp")
+    unlink(CONF)
+    for folder in (os.path.dirname(CONF), SAVE):
+        try:
+            os.rmdir(folder)
+        except OSError:
+            pass
+
+
+ACTIONS = {
+    ("status",): lambda: print(status()),
+    ("boot", "on"): lambda: boot(True), ("boot", "off"): lambda: boot(False),
+    ("login", "on"): lambda: login(True), ("login", "off"): lambda: login(False),
+    ("login-picture",): lambda: login_picture(False),
+    ("login-picture", "default"): lambda: login_picture(True),
+    ("rainbow", "on"): lambda: rainbow(True), ("rainbow", "off"): lambda: rainbow(False),
+    ("console", "on"): lambda: console(True), ("console", "off"): lambda: console(False),
+    ("powerbank", "on"): lambda: powerbank(True), ("powerbank", "off"): lambda: powerbank(False),
+    ("speed", "off"): lambda: speed(None),
+    ("keep",): keep, ("image",): image, ("renew",): renew, ("remove",): remove,
+}
+ACTIONS.update({("speed", mhz): lambda mhz=mhz: speed(mhz) for mhz in SPEEDS})
+
+
+def main():
+    what = tuple(sys.argv[1:])
+    if what not in ACTIONS:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    if what != ("status",):
+        if os.geteuid() != 0:
+            print("orion-root: this needs root (sudo)", file=sys.stderr)
+            return 3
+        import fcntl
+        os.umask(0o022)
+        lock = open("/run/orion-root.lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        done = ACTIONS[what]()
+        if what != ("status",) and done is not False:
+            stamp()
+    except (Problem, OSError) as e:
+        print("orion-root: %s" % e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

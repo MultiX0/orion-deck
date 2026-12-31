@@ -1,0 +1,2 @@
+// /etc/apt/apt.conf.d/90orion   only for systems without systemd (there orion-keep.path does this)
+DPkg::Post-Invoke { "[ ! -x /usr/local/lib/orion/orion-keep ] || /usr/local/lib/orion/orion-keep || true"; };

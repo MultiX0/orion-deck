@@ -1,0 +1,12 @@
+# Orion for nano: the bars.  The text itself has the colours of the terminal.
+set titlecolor lightwhite,#222
+set statuscolor lightwhite,#222
+set promptcolor lightwhite,#222
+set errorcolor black,red
+set selectedcolor black,cyan
+set spotlightcolor black,lightcyan
+set keycolor cyan
+set functioncolor #999
+set numbercolor #666
+set stripecolor #333
+set scrollercolor #666

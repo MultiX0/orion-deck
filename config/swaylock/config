@@ -1,0 +1,31 @@
+# ~/.config/swaylock/config: the Orion look of the lock screen.
+# Raspberry Pi's own mode (swaylock -p, key Ctrl+Alt+L) reads this file too:
+# there "color" fills the password box and "separator-color" draws the dots.
+color=111115
+separator-color=f4f4f5
+scaling=fill
+ignore-empty-password
+font-size=20
+indicator-radius=36
+indicator-thickness=3
+text-color=f4f4f5
+text-clear-color=9a9aa3
+text-caps-lock-color=cdb98a
+text-ver-color=a8ccd8
+text-wrong-color=cf9a9a
+
+# the plain swaylock of other systems: a ring that lights up with every key
+indicator-idle-visible
+line-uses-inside
+inside-color=111115
+inside-clear-color=111115
+inside-caps-lock-color=111115
+inside-ver-color=111115
+inside-wrong-color=111115
+ring-color=62626e
+ring-clear-color=9a9aa3
+ring-caps-lock-color=cdb98a
+ring-ver-color=a8ccd8
+ring-wrong-color=cf9a9a
+key-hl-color=f4f4f5
+bs-hl-color=9a9aa3

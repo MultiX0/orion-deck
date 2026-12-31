@@ -1,0 +1,110 @@
+#!/usr/bin/python3
+"""orion-askpass: the password window of Orion. Only sudo starts it.
+
+sudo -A runs the program named in SUDO_ASKPASS as the user, gives the text of
+"-p" as first argument and reads one line from standard output. Nothing is
+stored or logged. No output and exit code 1 mean "cancelled".
+"""
+import os
+import sys
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+CSS = b"""
+window { background: #111115; color: #f4f4f5; font-family: "Orion Sans", "Nunito Sans", sans-serif; font-size: 11pt; }
+.title { font-family: "Orion Display", serif; font-size: 17pt; }
+.why { color: #9a9aa3; }
+.wrong { color: #cf9a9a; }
+entry { background: #0f0f12; color: #f4f4f5; border: 1px solid rgba(255,255,255,.10); border-radius: 8px;
+        min-height: 40px; padding: 0 12px; box-shadow: none; caret-color: #a8ccd8; }
+entry:focus { border-color: rgba(168,204,216,.55); }
+button { background: #16161c; color: #f4f4f5; border: 1px solid rgba(255,255,255,.10); border-radius: 10px;
+         min-height: 40px; padding: 0 20px; box-shadow: none; text-shadow: none; }
+button:hover, button:focus { border-color: rgba(168,204,216,.35); }
+button.main { background: rgba(168,204,216,.10); border-color: rgba(168,204,216,.35); }
+"""
+
+
+def asked_before():
+    """sudo asks again after a wrong password: same parent process, second call."""
+    folder = os.environ.get("XDG_RUNTIME_DIR")
+    if not folder:
+        return False
+    me = "orion-askpass.%d" % os.getppid()
+    for name in os.listdir(folder):
+        if name.startswith("orion-askpass.") and name != me and not os.path.exists("/proc/" + name[14:]):
+            os.unlink(os.path.join(folder, name))
+    try:
+        os.close(os.open(os.path.join(folder, me), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        return False
+    except FileExistsError:
+        return True
+
+
+def main():
+    why = (sys.argv[1:] or [""])[0].strip().rstrip(":") or "Orion wants to change a part of the system"
+    wrong = asked_before()
+    style = Gtk.CssProvider()
+    style.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+
+    window = Gtk.Window(title="Password", resizable=False, type_hint=Gdk.WindowTypeHint.DIALOG,
+                        window_position=Gtk.WindowPosition.CENTER, icon_name="dialog-password")
+    window.set_keep_above(True)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=22)
+    window.add(box)
+
+    def text(words, *classes):
+        label = Gtk.Label(label=words, xalign=0, wrap=True, max_width_chars=42, width_chars=36)
+        for c in classes:
+            label.get_style_context().add_class(c)
+        box.pack_start(label, False, False, 0)
+        return label
+
+    text("Your password", "title")
+    text(why, "why")
+    entry = Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD, activates_default=True,
+                      caps_lock_warning=True)
+    entry.get_accessible().set_name("Password")
+    box.pack_start(entry, False, False, 4)
+    if wrong:
+        note = text("That was not the right password.", "wrong")
+        entry.connect("changed", lambda *_: note.set_opacity(0))
+
+    row = Gtk.Box(spacing=10, halign=Gtk.Align.END, margin_top=6)
+    box.pack_start(row, False, False, 0)
+    cancel, ok = Gtk.Button(label="Cancel"), Gtk.Button(label="Continue", can_default=True)
+    ok.get_style_context().add_class("main")
+    row.add(cancel)
+    row.add(ok)
+
+    result = []
+
+    def done(*_):
+        if entry.get_text():
+            result.append(entry.get_text())
+            Gtk.main_quit()
+
+    ok.connect("clicked", done)
+    cancel.connect("clicked", Gtk.main_quit)
+    window.connect("destroy", Gtk.main_quit)
+    window.connect("key-press-event", lambda w, e: e.keyval == Gdk.KEY_Escape and (Gtk.main_quit() or True))
+    window.set_default(ok)
+    window.show_all()
+    entry.grab_focus()
+    GLib.timeout_add_seconds(180, Gtk.main_quit)  # nobody there: sudo must not wait for ever
+    Gtk.main()
+    if not result:
+        folder = os.environ.get("XDG_RUNTIME_DIR", "")
+        if folder:
+            os.unlink(os.path.join(folder, "orion-askpass.%d" % os.getppid()))
+        return 1
+    sys.stdout.write(result[0] + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

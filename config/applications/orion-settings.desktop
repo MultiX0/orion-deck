@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Orion Settings
+GenericName=Settings
+Comment=The dock, the wallpaper, the launcher and everything else of Orion
+Exec=orion settings
+Icon=orion-settings
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=dock;panel;taskbar;theme;wallpaper;launcher;keyboard;windows;terminal;boot;login;
+StartupNotify=true
+StartupWMClass=orion-settings
+Actions=dock;wallpaper;keyboard;
+
+[Desktop Action dock]
+Name=Dock
+Exec=orion settings dock
+
+[Desktop Action wallpaper]
+Name=Wallpaper
+Exec=orion settings wallpaper
+
+[Desktop Action keyboard]
+Name=Keyboard
+Exec=orion settings keyboard

@@ -1,0 +1,104 @@
+// How Orion draws a widget in GTK 4: flat surfaces, one hairline around them, the accent only as a wash.
+// The names are those of GTK's own drawing file, because _common.scss calls them.
+
+$_btn: #1a1a20;
+$_btn_hover: #212128;
+$_btn_line: #2e2e37;
+$_btn_line_hover: #3d3d48;
+$_wash: #26333e;
+$_wash_line: #55748a;
+
+@mixin focus-ring($target: null, $width: 2px, $offset: -$width, $outer: false, $focus-state: 'focus:focus-visible', $fc: $focus_border_color) {
+  transition-property: outline, outline-width, outline-offset, outline-color;
+  transition-duration: 200ms;
+  & #{$target} {
+    outline: 0 solid transparent;
+    outline-offset: if($outer, $offset + 3px, $offset + $width + 3px);
+  }
+  &:#{$focus-state} #{$target} {
+    outline-color: $fc;
+    outline-width: 1px;
+    outline-offset: $offset;
+  }
+}
+
+@mixin _shadows($list...) {
+  $shadows: null;
+  @each $shadow in $list {
+    @if $shadow != none and $shadow != null { $shadows: $shadows, $shadow; }
+  }
+  box-shadow: if($shadows == null, none, $shadows);
+}
+
+@mixin entry($t, $fc: $focus_border_color) {
+  @if $t == normal { color: $text_color; border-color: $_btn_line; background-color: $base_color; }
+  @if $t == insensitive or $t == backdrop-insensitive { color: $insensitive_fg_color; border-color: $insensitive_borders_color; background-color: $insensitive_bg_color; }
+  @if $t == backdrop { color: $backdrop_text_color; border-color: $backdrop_borders_color; background-color: $backdrop_base_color; }
+  @if $t == osd or $t == osd-backdrop or $t == osd-focus {
+    color: $osd_text_color;
+    border-color: if($t == osd-focus, #5d7f92, $osd_borders_color);
+    background-color: rgba(0, 0, 0, .35);
+    background-clip: padding-box;
+    box-shadow: none;
+  }
+  @if $t == osd-insensitive { color: $osd_insensitive_fg_color; border-color: $osd_borders_color; background-color: $osd_insensitive_bg_color; background-clip: padding-box; }
+  @if $t == block_cursor { color: $base_color; background-color: $accent; }
+}
+
+@function _border_color($c, $darker: false) { @return mix(#ffffff, $c, 14%); }
+
+@mixin _face($fill, $line, $ink) {
+  color: $ink;
+  border-color: $line;
+  background-image: image($fill);
+  box-shadow: none;
+}
+
+$_default_button_c: #1a1a21;
+@mixin button($t, $c: $_default_button_c, $tc: $fg_color) {
+  $_plain: $c == $_default_button_c;
+
+  @if $t == normal { @include _face(if($_plain, $_btn, $c), if($_plain, $_btn_line, _border_color($c)), $tc); outline-color: $focus_border_color; }
+  @else if $t == hover { @include _face(if($_plain, $_btn_hover, mix(#ffffff, $c, 7%)), if($_plain, $_btn_line_hover, mix(#ffffff, $c, 24%)), $tc); }
+  @else if $t == active { @include _face(if($_plain, $_wash, mix(#ffffff, $c, 12%)), if($_plain, $_wash_line, mix(#ffffff, $c, 30%)), if($_plain, $text_color, $tc)); }
+  @else if $t == checked-hover { @include _face(if($_plain, #2d3d4a, mix(#ffffff, $c, 16%)), if($_plain, #6b8ea1, mix(#ffffff, $c, 34%)), if($_plain, $text_color, $tc)); }
+  @else if $t == checked-active { @include _face(if($_plain, #32444f, mix(#ffffff, $c, 20%)), if($_plain, #7ca3b5, mix(#ffffff, $c, 38%)), if($_plain, $text_color, $tc)); }
+  @else if $t == insensitive or $t == backdrop-insensitive {
+    @include _face(if($_plain, $insensitive_bg_color, mix($c, $bg_color, 35%)), $insensitive_borders_color, if($_plain, $insensitive_fg_color, mix($tc, $bg_color, 40%)));
+  }
+  @else if $t == insensitive-active or $t == backdrop-insensitive-active { @include _face(#181d22, #27323a, $insensitive_fg_color); }
+  @else if $t == backdrop { @include _face(if($_plain, #17171c, mix($c, $bg_color, 75%)), if($_plain, $backdrop_borders_color, mix(#ffffff, $c, 8%)), if($_plain, $backdrop_fg_color, mix($tc, $bg_color, 75%))); }
+  @else if $t == backdrop-active { @include _face(if($_plain, #1d262e, mix($c, $bg_color, 85%)), if($_plain, #33444f, mix(#ffffff, $c, 12%)), if($_plain, $backdrop_text_color, mix($tc, $bg_color, 80%))); }
+  @else if $t == osd or $t == osd-backdrop { @include _face(if($_plain, rgba(22, 22, 28, .82), rgba($c, .7)), $osd_borders_color, $osd_fg_color); background-color: transparent; background-clip: padding-box; }
+  @else if $t == osd-hover { @include _face(if($_plain, rgba(38, 38, 46, .90), rgba($c, .85)), rgba(255, 255, 255, .16), #f4f4f5); background-color: transparent; background-clip: padding-box; }
+  @else if $t == osd-active { @include _face(if($_plain, rgba(43, 58, 71, .95), $c), rgba(160, 210, 230, .35), #f4f4f5); background-color: transparent; background-clip: padding-box; }
+  @else if $t == osd-insensitive { @include _face($osd_insensitive_bg_color, $osd_borders_color, $osd_insensitive_fg_color); background-color: transparent; background-clip: padding-box; }
+  @else if $t == undecorated { border-color: transparent; background-color: transparent; background-image: none; box-shadow: none; }
+  @else if $t == undecorated-hover { border-color: transparent; background-image: none; box-shadow: none; background-color: rgba(255, 255, 255, .07); }
+  @else if $t == undecorated-active { border-color: transparent; background-image: none; box-shadow: none; background-color: rgba(168, 204, 216, .16); }
+}
+
+@mixin headerbar_fill($c: $headerbar_bg_color, $ov: none) {
+  @if $ov != none { background: $c $ov; }
+  @else { background: $c; }
+}
+
+@mixin overshoot($p, $t: normal, $c: $fg_color) {
+  background-image: radial-gradient(farthest-side at $p, rgba(168, 204, 216, if($t == normal, .12, .05)), rgba(168, 204, 216, 0));
+  background-size: if($p == right or $p == left, 50% 100%, 100% 50%);
+  background-repeat: no-repeat;
+  background-position: $p;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+@mixin check($t, $c: $checkradio_bg_color, $tc: $checkradio_fg_color, $checked: false) {
+  $_on: $c == $checkradio_bg_color;
+  @if $t == normal { background-clip: border-box; background-image: image(if($_on, $c, #17171c)); border-color: if($_on, $checkradio_borders_color, #50505c); box-shadow: none; color: $tc; }
+  @if $t == hover { background-image: image(if($_on, mix(#ffffff, $c, 8%), #1f1f26)); border-color: if($_on, #a8ccd8, #70707e); }
+  @if $t == active { box-shadow: none; background-image: image(if($_on, mix(#ffffff, $c, 14%), #2b3a47)); }
+  @if $t == insensitive or $t == backdrop-insensitive { background-image: image(if($_on, #1c262e, #141418)); border-color: #2a2a31; box-shadow: none; color: rgba($tc, .4); }
+  @if $t == backdrop { background-image: image(if($_on, #2b3a49, #151519)); border-color: if($_on, #587385, #3f3f49); box-shadow: none; color: rgba($tc, .8); }
+  @if $t == menu or $t == menu-active { transform: scale(.8); border-width: 1.2px; border-color: if($t == menu, transparent, currentColor); box-shadow: none; background-image: image(transparent); color: $tc; }
+}

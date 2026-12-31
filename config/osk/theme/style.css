@@ -1,0 +1,51 @@
+/* Orion look for squeekboard. Loaded through G_RESOURCE_OVERLAYS in place of its built-in style. */
+sq_view {
+    background: #09090b;
+    box-shadow: inset 0 1px 0 0 rgba(255,255,255,.06);
+    color: #f4f4f5;
+    font-family: "Orion Sans", "Nunito Sans", sans-serif;
+    font-weight: 400;
+    font-size: 1.15em;
+}
+sq_view.gr_polytonic, sq_view.wide.gr_polytonic { font-size: 1.3em; }
+sq_view.wide.emoji { font-size: 1.1em; }
+
+sq_button {
+    margin: 2px;
+    border: 1px solid rgba(255,255,255,.06);
+    border-radius: 7px;
+    background: #111115;
+    color: #f4f4f5;
+    box-shadow: none;
+}
+sq_button:active {
+    background: #a8ccd8;
+    border-color: #a8ccd8;
+    color: #09090b;
+}
+/* quieter keys: shift, 123, globe, backspace, wide keys */
+sq_button.change-view, sq_button.change-view-2, sq_button.change-view-3,
+sq_button.altline, sq_button.special, sq_button.special-2, sq_button.special-3, sq_button.wide,
+sq_button.action, sq_button.action-2, sq_button.small-row {
+    background: #0c0c0f;
+    color: #a1a1aa;
+}
+sq_button.change-view:active, sq_button.change-view-2:active, sq_button.change-view-3:active,
+sq_button.altline:active, sq_button.special:active, sq_button.special-2:active,
+sq_button.special-3:active, sq_button.wide:active, sq_button.action:active, sq_button.action-2:active, sq_button.small-row:active {
+    background: #a8ccd8;
+    border-color: #a8ccd8;
+    color: #09090b;
+}
+sq_button.subtle-highlight, sq_button.subtle-highlight-2,
+sq_button.emoji-group, sq_button.character-group { background: #16161b; }
+sq_button.placeholder, sq_button.placeholder-2 { background: transparent; border-color: transparent; }
+/* shift: one tap = outline in the accent, locked = filled */
+sq_button.latched { background: rgba(168,204,216,.16); border-color: rgba(168,204,216,.45); color: #a8ccd8; }
+sq_button.locked  { background: #a8ccd8; border-color: #a8ccd8; color: #09090b; }
+#Return, #Return2 { background: #a8ccd8; border-color: #a8ccd8; color: #09090b; }
+#Return:active, #Return2:active { background: #c6e0e8; border-color: #c6e0e8; color: #09090b; }
+sq_button.action, sq_button.action-2, sq_button.fkey { font-size: .82em; }
+sq_button.small { font-size: .55em; }
+sq_button.small-row { font-size: .62em; }
+sq_view.pin sq_button { border-radius: 7px; margin: 2px; }

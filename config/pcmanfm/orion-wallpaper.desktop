@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Action
+Name=Change wallpaper
+Icon=orion-wallpapers
+Profiles=main;
+
+[X-Action-Profile main]
+Exec=orion wallpapers
+Basenames=Desktop;

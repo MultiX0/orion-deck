@@ -1,0 +1,5 @@
+#!/bin/sh
+# The wallpaper chooser: orion wallpapers
+here=$(dirname "$(dirname "$(readlink -f "$0")")")
+export PYTHONPATH="$here" PYTHONDONTWRITEBYTECODE=1
+exec python3 -m orion_shell.chooser "$@"

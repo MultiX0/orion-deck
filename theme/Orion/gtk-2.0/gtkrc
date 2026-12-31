@@ -1,0 +1,47 @@
+# Orion for the few GTK 2 programs that are still around. Colours only, no engine needed.
+gtk-color-scheme = "base_color:#111115\nbg_color:#0f0f12\ntooltip_bg_color:#16161c\nselected_bg_color:#24374b\ntext_color:#f4f4f5\nfg_color:#e6e6ea\ntooltip_fg_color:#f4f4f5\nselected_fg_color:#f4f4f5"
+gtk-auto-mnemonics = 1
+
+style "orion" {
+  xthickness = 1
+  ythickness = 1
+  GtkButton::inner-border = { 3, 3, 2, 2 }
+  GtkRange::slider-width = 10
+  GtkRange::stepper-size = 0
+  GtkRange::trough-border = 1
+  GtkScrollbar::min-slider-length = 40
+  GtkCheckButton::indicator-size = 14
+  GtkTreeView::even-row-color = "#111115"
+  GtkTreeView::odd-row-color = "#111115"
+  GtkWidget::link-color = "#a8ccd8"
+  GtkWidget::visited-link-color = "#7cb8ce"
+
+  fg[NORMAL] = @fg_color
+  fg[PRELIGHT] = "#f4f4f5"
+  fg[ACTIVE] = "#f4f4f5"
+  fg[SELECTED] = @selected_fg_color
+  fg[INSENSITIVE] = "#64646d"
+  bg[NORMAL] = @bg_color
+  bg[PRELIGHT] = "#212128"
+  bg[ACTIVE] = "#26333e"
+  bg[SELECTED] = @selected_bg_color
+  bg[INSENSITIVE] = "#121216"
+  base[NORMAL] = @base_color
+  base[PRELIGHT] = "#1a1a20"
+  base[ACTIVE] = "#1f2d3b"
+  base[SELECTED] = @selected_bg_color
+  base[INSENSITIVE] = "#121216"
+  text[NORMAL] = @text_color
+  text[PRELIGHT] = @text_color
+  text[ACTIVE] = @selected_fg_color
+  text[SELECTED] = @selected_fg_color
+  text[INSENSITIVE] = "#64646d"
+}
+style "orion-button" { bg[NORMAL] = "#1a1a20" }
+style "orion-menu" { bg[NORMAL] = "#16161c" bg[PRELIGHT] = "#26333e" fg[PRELIGHT] = "#f4f4f5" }
+style "orion-tooltip" { bg[NORMAL] = @tooltip_bg_color fg[NORMAL] = @tooltip_fg_color }
+
+class "GtkWidget" style "orion"
+widget_class "*<GtkButton>*" style "orion-button"
+widget_class "*<GtkMenu>*" style "orion-menu"
+widget "gtk-tooltip*" style "orion-tooltip"
